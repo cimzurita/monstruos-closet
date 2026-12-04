@@ -1,0 +1,19 @@
+{
+  "name": "Monstruos del Clóset",
+  "short_name": "Monstruos",
+  "description": "Juego de cartas: quédate con el monstruo más fuerte hasta el final de la ronda.",
+  "lang": "es",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#1b1530",
+  "theme_color": "#1b1530",
+  "categories": ["games"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
