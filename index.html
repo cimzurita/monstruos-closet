@@ -296,6 +296,13 @@ body.athome{overflow:hidden}
   <div class="row"><button class="btn pri" id="bMsgOk">Entendido</button></div>
 </dialog>
 
+<dialog id="dLost">
+  <h2>Se perdió la conexión</h2>
+  <p id="lostP"></p>
+  <p class="hint" style="text-align:left;margin:0">Mientras tanto la partida se pausa 60 s y después la computadora juega por ti. Puedes regresar en cualquier momento.</p>
+  <div class="row"><button class="btn" id="bLostExit">Salir de la sala</button><button class="btn pri" id="bLostTry">Reconectar ahora</button></div>
+</dialog>
+
 <dialog id="dCfg">
   <h2>Ajustes</h2>
   <div class="opts">
@@ -354,8 +361,8 @@ body.athome{overflow:hidden}
   <div class="row" style="justify-content:center"><button class="btn" id="bSeeTable">Ver la mesa</button><button class="btn" id="bEndMenu">Menú</button><button class="btn pri" id="bAgain">Jugar otra vez</button></div>
 </dialog>
 
-<script src="engine.js"></script>
-<script src="art.js"></script>
+<script src="engine.js?v=4"></script>
+<script src="art.js?v=4"></script>
 <script>
 {
 const ART=window.MCArt,val=MC.val,COL=ART.COL;
@@ -366,7 +373,9 @@ const GOALS=[[0,'Según reglas'],[1,'1'],[2,'2'],[3,'3'],[4,'4']];
 const SECS=[[0,'Sin límite'],[15,'15 s'],[20,'20 s'],[30,'30 s'],[45,'45 s']];
 const STEP=1100,SHOW=2500,ANN=2100;
 const PROTO=1,PREFIX='monstruos-sala-',ALPHA='ABCDEFGHJKLMNPQRSTUVWXYZ';
-const BEAT=2000,SILENT=15000;
+const BEAT=2000,SILENT=10000,AWAY=60000;
+// identifica a este celular para regresar a su lugar si se cae la conexión
+const TOKEN=(()=>{try{let t=localStorage.getItem('monstruos-token');if(!t){t=Math.random().toString(36).slice(2)+Date.now().toString(36);localStorage.setItem('monstruos-token',t);}return t;}catch(e){return Math.random().toString(36).slice(2);}})();
 const REACTS=[
   ['lose','Al perder',['¡Noooo!','¡Chin!','¡Ay, no!','¡Me tumbaron!']],
   ['hit','Al eliminar',['¡Toma!','¡Fuera!','¡Órale!']],
@@ -379,7 +388,7 @@ const GROUP=key=>{let off=0;for(const g of REACTS){if(g[0]===key)return g[2].map
 
 // S = partida completa (sin conexión o del anfitrión); V = lo que muestra esta pantalla
 let S=null,V=null,net=null,timer=null,gen=0,pick={bots:3,diff:'normal',goal:0};
-let view='hand',autoKey='',annKey='',annUntil=0,annT=null,deferT=null,paused=false,pendingFn=null,bubbles={},seenKeys=new Set(),lastSend=0,sel={card:null,target:null,guess:null};
+let rejoin=null,lastGid='',view='hand',autoKey='',annKey='',annUntil=0,annT=null,deferT=null,paused=false,pendingFn=null,bubbles={},seenKeys=new Set(),lastSend=0,sel={card:null,target:null,guess:null};
 let cfg={secs:20,know:false,react:true,vibe:true,name:''},clock=null,deadline=0;
 try{Object.assign(cfg,JSON.parse(localStorage.getItem('monstruos-cfg')||'{}'));}catch(e){}
 function saveCfg(){try{localStorage.setItem('monstruos-cfg',JSON.stringify(cfg));}catch(e){}}
@@ -407,9 +416,20 @@ function offlineGame(bots,diff,goal){
 const held=()=>paused||(!(S&&S.online)&&['dSecret','dPeek','dRound','dEnd','dRules','dCfg'].some(isOpen));
 function later(fn,ms){clearTimeout(timer);const g=gen;timer=setTimeout(()=>{if(g!==gen)return;if(held()){pendingFn=fn;return;}fn();},ms);}
 function release(){if(held())return;const f=pendingFn;pendingFn=null;if(f)f();}
+// pausa en línea: alguien perdió la conexión y tiene 60 s para regresar
+function awayLeft(){let w=0;if(S&&S.online)S.players.forEach(p=>{if(p.away)w=Math.max(w,p.awayUntil-Date.now());});return w;}
+function expireAway(){
+  let ch=false;
+  S.players.forEach(p=>{if(p.away&&Date.now()>=p.awayUntil){p.away=false;p.kind='bot';p.diff='normal';p.off=true;ch=true;S.log.unshift(`La computadora juega por ${p.name} hasta que regrese.`);}});
+  return ch;
+}
 function schedule(){
   clearTimeout(timer);stopClock();
   if(!S)return;
+  if(S.online&&S.phase!=='over'&&S.players.some(p=>p.away)){
+    if(awayLeft()>0){later(()=>{expireAway();sync();schedule();},1000);return;}
+    expireAway();sync();
+  }
   if(S.phase==='done'){later(()=>{MC.endTurn(S);roundHooks();sync();schedule();},SHOW);return;}
   if(S.phase==='roundEnd'||S.phase==='over')return;
   const who=S.phase==='decide'?S.pending.p:S.turn,pl=S.players[who];
@@ -419,13 +439,14 @@ function schedule(){
 }
 function act(fn){
   // aplica una jugada, anota quién cayó y deja que la computadora reaccione
+  if(S.online&&awayLeft()>0)return false;
   const before=S.players.map(p=>p.out),r=fn();
   if(!r)return false;
   afterAction(before);sync();schedule();
   return true;
 }
 function botStep(i){
-  if(!S)return;
+  if(!S||S.players[i].kind!=='bot')return;
   if(S.phase==='play'&&S.turn===i)act(()=>MC.play(S,i,MC.botMove(S,i)));
   else if(S.phase==='decide'&&S.pending.p===i)act(()=>MC.decide(S,i,MC.botDecide(S,i)));
 }
@@ -457,19 +478,26 @@ function nextRound(){
   MC.nextRound(S);sync();schedule();
 }
 // muestra S aquí y manda a cada invitado solo lo que puede ver
+function viewFor(q){
+  const v=MC.view(S,q),n=S.players.length;
+  v.players.forEach((p,k)=>{const sp=S.players[(k+q)%n];p.off=!!sp.off;p.away=!!sp.away;});
+  const a=S.players.findIndex(p=>p.away);
+  v.pause=a>=0?{p:(a-q+n)%n,left:Math.max(0,S.players[a].awayUntil-Date.now())}:null;
+  return v;
+}
 function sync(){
-  V=MC.view(S,0);render();afterView();
+  V=viewFor(0);render();afterView();
   if(S.online&&net&&net.role==='host'){
     S.players.forEach((pl,q)=>{
       if(pl.kind!=='remote')return;
       const g=net.guests.find(g=>g.conn.peer===pl.pid);
-      if(g&&g.conn.open)g.conn.send({type:'state',v:MC.view(S,q)});
+      if(g&&g.conn.open)g.conn.send({type:'state',v:viewFor(q)});
     });
   }
 }
 /* --- reloj: sin conexión decide; en línea solo muestra el del anfitrión --- */
 function stopClock(){clearInterval(clock);clock=null;}
-function myMove(){return V&&!V.players[0].out&&((V.phase==='play'&&V.turn===0)||(V.phase==='decide'&&V.pending&&V.pending.p===0));}
+function myMove(){return V&&!V.pause&&!V.players[0].out&&((V.phase==='play'&&V.turn===0)||(V.phase==='decide'&&V.pending&&V.pending.p===0));}
 function armClock(){
   stopClock();
   if(!myMove()||!V.secs)return;
@@ -528,7 +556,7 @@ function face(color,happy){
 }
 function moons(n,goal){let h='';for(let k=0;k<Math.max(goal,n);k++)h+=`<i class="moon ${k<n?'on':''}"></i>`;return `<span class="moons" aria-label="${n} ${n===1?'luna':'lunas'}">${h}</span>`;}
 function badges(pl){
-  return (pl.out?'<span class="badge out">Fuera</span>':'')+(pl.shield?'<span class="badge sh">🛡 Escudo</span>':'')+(V.online&&pl.kind==='bot'?'<span class="badge">Computadora</span>':'');
+  return (pl.out?'<span class="badge out">Fuera</span>':'')+(pl.shield?'<span class="badge sh">🛡 Escudo</span>':'')+(pl.away?'<span class="badge out">🔌 Reconectando…</span>':pl.off?'<span class="badge">🔌 Juega la computadora</span>':V.online&&pl.kind==='bot'?'<span class="badge">Computadora</span>':'');
 }
 const nameOf=k=>V.players[k].me?'ti':V.players[k].name;
 function renderIdle(){
@@ -544,6 +572,7 @@ function statusMsg(){
   const P=V.players,cur=P[V.turn];
   if(V.phase==='over')return V.winner===0?'¡Ganaste la partida!':`${P[V.winner].name} ganó la partida.`;
   if(V.phase==='roundEnd'){const w=V.result.winners;return w.includes(0)&&w.length===1?`¡Ganaste la ronda ${V.result.round}!`:`Ronda ${V.result.round}: ${andList(w.map(k=>P[k].me?'tú':P[k].name))} ${w.length>1?'ganan':'gana'} la luna.`;}
+  if(V.pause){const a=V.players[V.pause.p];return `Pausa: ${a.name} perdió la conexión. Esperamos ${Math.ceil(V.pause.left/1000)} s a que regrese…`;}
   if(V.phase==='decide')return V.pending&&V.pending.p===0?(V.pending.type==='aside'?'Decide si cambias tu carta por la escondida.':'Decide dónde regresas la carta.'):`${P[V.pending.p].name} está decidiendo…`;
   if(V.phase==='done')return '';
   if(P[0].out&&!cur.me)return `Estás fuera de esta ronda. Turno de ${cur.name}…`;
@@ -832,9 +861,17 @@ function onGuestConn(peer,conn){
     const m=conn.metadata||{};
     const reject=why=>{try{conn.send({type:'reject',why});}catch(e){}setTimeout(()=>conn.close(),600);};
     if(m.proto!==PROTO)return reject('Tu versión del juego es distinta a la del anfitrión. Recarga la página.');
-    if(playing())return reject('La partida ya empezó. Únete cuando termine.');
+    let tok=typeof m.token==='string'?m.token.slice(0,40):'';
+    // la misma persona que regresa: se cierra la conexión vieja que quedó colgada
+    const old=tok&&net.guests.find(g=>g.token===tok);
+    if(old){if(Date.now()-old.seen>4000){net.guests.splice(net.guests.indexOf(old),1);try{old.conn.close();}catch(e){}}else tok='';}
+    if(playing()){
+      const q=tok?S.players.findIndex(p=>p.token===tok):-1;
+      if(q<0)return reject('La partida ya empezó. Únete cuando termine.');
+      return reattach(q,conn,tok);
+    }
     if(1+net.guests.length+net.bots.length>=6)return reject('La mesa está llena.');
-    net.guests.push({conn,name:uniqueName(m.name),seen:Date.now()});
+    net.guests.push({conn,name:uniqueName(m.name),seen:Date.now(),token:tok});
     lobbyChanged();
   });
   conn.on('data',msg=>{
@@ -862,6 +899,13 @@ function onGuestDecide(seat,msg){
   const d=msg.d||{};
   act(()=>MC.decide(S,seat,{swap:d.swap===true,pos:['top','middle','bottom'].includes(d.pos)?d.pos:'top'}));
 }
+function reattach(q,conn,tok){
+  const pl=S.players[q];
+  pl.kind='remote';pl.pid=conn.peer;pl.away=false;pl.awayUntil=0;pl.off=false;
+  net.guests.push({conn,name:pl.name,seen:Date.now(),token:tok});
+  S.log.unshift(`${pl.name} regresó a la partida.`);
+  lobbyChanged();sync();schedule();
+}
 function dropGuest(conn){
   if(!net||net.role!=='host')return;
   const k=net.guests.findIndex(g=>g.conn===conn);
@@ -870,10 +914,10 @@ function dropGuest(conn){
   if(S&&S.online){
     const q=S.players.findIndex(p=>p.kind==='remote'&&p.pid===conn.peer);
     if(q>=0){
-      const pl=S.players[q];pl.kind='bot';pl.diff='normal';
-      S.log.unshift(`${pl.name} se desconectó; la computadora juega en su lugar.`);
-      sync();
-      if((S.phase==='play'&&S.turn===q)||(S.phase==='decide'&&S.pending.p===q))schedule();
+      const pl=S.players[q];
+      if(S.phase==='over'){pl.kind='bot';pl.off=true;}
+      else{pl.away=true;pl.awayUntil=Date.now()+AWAY;S.log.unshift(`${pl.name} perdió la conexión. Esperamos ${AWAY/1000} s a que regrese.`);}
+      sync();schedule();
     }
   }
   lobbyChanged();
@@ -896,32 +940,70 @@ function deal(){
     ...net.bots.map((b,i)=>({name:free[i]||`Computadora ${i+1}`,kind:'bot',diff:b.diff}))];
   ['dOnline','dEnd','dRound'].forEach(d=>{if(isOpen(d))$(d).close();});
   newGame(seats,{online:true,secs:net.secs,goal:net.goal});
+  const toks=[null,...net.guests.map(g=>g.token||null)];
+  S.players.forEach((p,i)=>{p.token=toks[i]||null;});
   lobbyChanged();
 }
-async function joinRoom(code){
+async function joinRoom(code,re){
   setErr('');
-  try{await loadPeer();}catch(e){setErr(e.message);return;}
+  try{await loadPeer();}catch(e){if(re)return retryLater(e.message);setErr(e.message);return;}
   if(net)return;
   const peer=new Peer();
   net={role:'guest',peer,code,state:'connecting',lobby:null,conn:null,clockKey:''};
-  lobbyRender();headerRender();
+  if(!re)lobbyRender();headerRender();
   const mine=()=>net&&net.peer===peer;
-  const fail=msg=>{if(!mine())return;teardown();lobbyRender();setErr(msg);homeIfIdle();};
+  // final: el anfitrión no la acepta (no se vuelve a intentar)
+  const fail=(msg,final)=>{
+    if(!mine())return;teardown();
+    if(re&&rejoin){if(final)giveUp(msg);else retryLater(msg);return;}
+    lobbyRender();setErr(msg);homeIfIdle();
+  };
   const to=setTimeout(()=>{if(mine()&&net.state!=='connected')fail('No se pudo conectar con la sala. Revisa el código y tu internet.');},15000);
   peer.on('open',()=>{
     if(!mine())return;
-    const conn=peer.connect(PREFIX+code.toLowerCase(),{reliable:true,serialization:'json',metadata:{proto:PROTO,name:cfg.name||'Invitado'}});
+    const conn=peer.connect(PREFIX+code.toLowerCase(),{reliable:true,serialization:'json',metadata:{proto:PROTO,name:cfg.name||'Invitado',token:TOKEN}});
     net.conn=conn;
     conn.on('open',()=>{
       if(!mine())return;
-      clearTimeout(to);net.state='connected';net.seen=Date.now();stopLocal();seenKeys=new Set();lobbyRender();hideHome();
-      net.hb=setInterval(()=>{if(mine()&&Date.now()-net.seen>SILENT)lost('Se perdió la conexión con el anfitrión.');},BEAT);
+      clearTimeout(to);net.state='connected';net.seen=Date.now();
+      if(rejoin){clearTimeout(rejoin.t);rejoin=null;if(isOpen('dLost'))$('dLost').close();}else stopLocal();
+      lobbyRender();hideHome();
+      net.hb=setInterval(()=>{if(mine()&&Date.now()-net.seen>SILENT)dropped();},BEAT);
     });
     conn.on('data',msg=>{if(!mine())return;net.seen=Date.now();onHostMsg(msg,fail);});
-    conn.on('close',()=>{if(mine())(net.state==='connected'?lost('Se perdió la conexión con el anfitrión.'):fail('No se pudo conectar con la sala.'));});
+    conn.on('close',()=>{if(mine())(net.state==='connected'?dropped():fail('No se pudo conectar con la sala.'));});
   });
   peer.on('error',err=>{if(!mine()||net.state==='connected')return;clearTimeout(to);fail(netError(err));});
 }
+// el invitado perdió la conexión: la mesa se queda a la vista y se reintenta solo
+function dropped(){
+  if(!net||net.role!=='guest')return;
+  const code=net.code;teardown();stopClock();hideAnnounce();
+  ['dOnline','dSecret','dPeek'].forEach(d=>{if(isOpen(d))$(d).close();});
+  rejoin={code,tries:0,t:null};
+  if(!isOpen('dLost'))$('dLost').showModal();
+  tryRejoin();
+}
+function tryRejoin(){
+  if(!rejoin||net)return;
+  clearTimeout(rejoin.t);rejoin.tries++;
+  $('lostP').textContent=`Intentando regresar a la sala ${rejoin.code}… (intento ${rejoin.tries})`;
+  joinRoom(rejoin.code,true);
+}
+function retryLater(msg){
+  if(!rejoin)return;
+  $('lostP').textContent=`${msg} Se vuelve a intentar en unos segundos…`;
+  clearTimeout(rejoin.t);rejoin.t=setTimeout(tryRejoin,4000);
+}
+function giveUp(msg){
+  if(rejoin)clearTimeout(rejoin.t);
+  rejoin=null;if(isOpen('dLost'))$('dLost').close();
+  V=null;render();
+  $('msgT').textContent='No se pudo regresar';$('msgP').textContent=msg;$('dMsg').showModal();
+}
+$('bLostTry').onclick=()=>{if(rejoin&&!net)tryRejoin();};
+$('bLostExit').onclick=()=>{if(rejoin)clearTimeout(rejoin.t);rejoin=null;if(net)teardown();$('dLost').close();stopLocal();showHome();};
+$('dLost').addEventListener('cancel',e=>e.preventDefault());
 function cleanLobby(m){
   const A=Array.isArray(m.players)?m.players.slice(0,6):[];
   return {secs:Number.isInteger(m.secs)&&m.secs>=0&&m.secs<=120?m.secs:0,code:String(m.code||'').slice(0,4),goal:Number.isInteger(m.goal)&&m.goal>=0&&m.goal<=4?m.goal:0,you:Number.isInteger(m.you)?m.you:-1,playing:!!m.playing,
@@ -934,7 +1016,7 @@ function cleanView(v){
   const A=(a,max)=>Array.isArray(a)?a.slice(0,max):[];
   const T=(s,max)=>String(s??'').slice(0,max);
   const id=x=>I(x,-1,20,-1),pid=x=>I(x,0,20,0);
-  const players=A(v.players,6).map(p=>(p=p||{},{name:T(p.name,24),color:col(p.color),kind:p.kind==='bot'?'bot':'human',me:!!p.me,tokens:I(p.tokens,0,20,0),out:!!p.out,shield:!!p.shield,
+  const players=A(v.players,6).map(p=>(p=p||{},{name:T(p.name,24),color:col(p.color),kind:p.kind==='bot'?'bot':'human',me:!!p.me,tokens:I(p.tokens,0,20,0),out:!!p.out,shield:!!p.shield,off:!!p.off,away:!!p.away,
     played:A(p.played,21).map(pid),hand:A(p.hand,2).map(id)}));
   if(players.length<2)return null;
   const n=players.length,seat=x=>I(x,0,n-1,null);
@@ -946,12 +1028,13 @@ function cleanView(v){
     phase:['play','decide','done','roundEnd','over'].includes(v.phase)?v.phase:'play',turn:I(v.turn,0,n-1,0),players,deck:I(v.deck,0,21,0),
     aside:v.aside==null?null:id(v.aside),asideUp:A(v.asideUp,2).map(pid),log:A(v.log,8).map(s=>T(s,220)),last:L,pending:pd,secret:sc,
     know:A(v.know,6).map(k=>({p:I(k&&k.p,1,n-1,1),card:pid(k&&k.card)})),nothave:A(v.nothave,6).map(k=>({p:I(k&&k.p,1,n-1,1),values:A(k&&k.values,11).map(x=>I(x,0,10,0))})),
-    result:rs,winner:v.winner==null?null:I(v.winner,0,n-1,0)};
+    result:rs,winner:v.winner==null?null:I(v.winner,0,n-1,0),
+    pause:v.pause&&typeof v.pause==='object'?{p:I(v.pause.p,0,n-1,0),left:I(v.pause.left,0,AWAY,0)}:null};
 }
 function onHostMsg(msg,fail){
   if(!msg||typeof msg!=='object')return;
   if(msg.type==='ping'){if(net.conn&&net.conn.open)net.conn.send({type:'pong'});return;}
-  if(msg.type==='reject'){fail(String(msg.why||'El anfitrión no aceptó la conexión.').slice(0,200));return;}
+  if(msg.type==='reject'){fail(String(msg.why||'El anfitrión no aceptó la conexión.').slice(0,200),true);return;}
   if(msg.type==='bye'){lost('El anfitrión cerró la sala.');return;}
   if(msg.type==='react'){if(Number.isInteger(msg.p)&&Number.isInteger(msg.i))showBubble(msg.p,msg.i);return;}
   if(msg.type==='lobby'){net.lobby=cleanLobby(msg);if(!V)render();if(isOpen('dOnline'))lobbyRender();return;}
@@ -960,7 +1043,9 @@ function onHostMsg(msg,fail){
   if(!nv)return;
   const fresh=!V||V.gid!==nv.gid,newRound=fresh||V.round!==nv.round;
   V=nv;
-  if(fresh){seenKeys=new Set();['dOnline','dEnd','dNew'].forEach(d=>{if(isOpen(d))$(d).close();});}
+  if(fresh&&nv.gid!==lastGid)seenKeys=new Set();
+  lastGid=nv.gid;
+  if(fresh){['dOnline','dEnd','dNew'].forEach(d=>{if(isOpen(d))$(d).close();});}
   if(newRound&&V.phase!=='roundEnd'&&V.phase!=='over'){['dRound','dEnd'].forEach(d=>{if(isOpen(d))$(d).close();});}
   if(isOpen('dPeek')&&!(V.pending&&V.pending.p===0))$('dPeek').close();
   render();afterView();

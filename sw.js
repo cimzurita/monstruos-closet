@@ -1,6 +1,6 @@
 // Monstruos del Clóset: permite jugar sin conexión.
 // Cambia VERSION cada vez que publiques una versión nueva para que los celulares la descarguen.
-const VERSION = 'monstruos-v3';
+const VERSION = 'monstruos-v4';
 const SHELL = [
   './',
   './index.html',
@@ -15,7 +15,7 @@ const SHELL = [
 ];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  event.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (event) => {
@@ -41,10 +41,20 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Archivos propios y tipografías de Google: la copia guardada, y se actualiza en segundo plano.
+  // Archivos propios: primero la red, para que una versión nueva se vea al abrir; sin conexión, la copia guardada.
   const sameOrigin = url.origin === self.location.origin;
+  if (sameOrigin) {
+    event.respondWith(
+      fetch(req, { cache: 'no-cache' })
+        .then((res) => { if (res.ok) { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(req, copy)); } return res; })
+        .catch(() => caches.match(req, { ignoreSearch: true }))
+    );
+    return;
+  }
+
+  // Tipografías de Google: la copia guardada, y se actualiza en segundo plano.
   const fonts = url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com';
-  if (!sameOrigin && !fonts) return;
+  if (!fonts) return;
   event.respondWith(
     caches.open(VERSION).then((cache) =>
       cache.match(req).then((hit) => {
