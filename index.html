@@ -21,7 +21,7 @@
    PICTURE the table: rivals across the top with what they played, the deck and the hidden card in the middle, your monsters at the bottom
    COLOUR deep night purple table, warm white cards framed in one hue per number, moon-yellow accent for "your move"
    TYPE Fredoka for numbers and titles + Nunito for text
-   LAYOUT one screen: rivals grid, centre (deck, hidden card, unseen counter), your hand and the action panel */
+   LAYOUT two views: «Mi carta» (your card full size, rivals in a strip, the action panel) and «Mesa» (rivals with what they played, deck, hidden card, log) */
 :root{color-scheme:dark;--bg:#1b1530;--felt:#2a2050;--felt2:#100c1f;--ink:#f4f1fb;--mute:#b6acd0;--card:#fbf7ee;--acc:#ffc93c;--bad:#ff6b5b;--good:#5fd39a}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
@@ -100,13 +100,8 @@ button.card.big:hover{transform:translateY(-4px)}
 .pile small{color:var(--mute);font-size:13px}
 .pile b{font:700 22px Fredoka,sans-serif}
 .deck{width:56px;height:78px}
-.unseen{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
-.u{display:grid;justify-items:center;padding:4px 2px;border-radius:10px;background:#ffffff0e;border-bottom:3px solid var(--c)}
-.u b{font:700 18px Fredoka,sans-serif}
-.u small{color:var(--mute);font-size:12px}
-.u.zero{opacity:.35}
 .know{margin:0;padding-left:18px;font-size:14px;color:var(--mute)}
-.log{font-size:14px;color:var(--mute);margin:0;padding-left:18px;max-height:90px;overflow:auto}
+.log{font-size:14px;color:var(--mute);margin:0;padding-left:18px;max-height:140px;overflow:auto}
 /* me */
 .me{position:relative;background:#00000033;border:2px solid transparent;border-radius:18px;padding:12px;display:flex;flex-direction:column;gap:10px}
 .me.on{border-color:var(--acc)}
@@ -146,6 +141,36 @@ dialog p,dialog li{font-size:16px}
 .ref{display:grid;gap:6px;margin:8px 0;padding:0;list-style:none}
 .ref li{display:flex;gap:10px;align-items:center;margin:0}
 .ref .card.mini{flex:none}
+/* two views */
+.tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:#00000030;border-radius:12px;padding:4px}
+.tabs button{min-height:44px;border:0;border-radius:9px;background:none;font:600 16px Fredoka,sans-serif}
+.tabs button[aria-pressed=true]{background:var(--acc);color:#2a1d00}
+.tabs button.alert:not([aria-pressed=true]){background:#ffc93c30;outline:2px solid var(--acc)}
+.app.v-hand #rivals,.app.v-hand .mid,.app.v-hand .me .mplayed{display:none}
+.app.v-table #strip,.app.v-table .me .hand,.app.v-table .me .act,.app.v-table .me .hint,.app.v-table .me .tip{display:none}
+.app.v-hand .me .mhand{display:none}
+.strip{display:flex;gap:8px;overflow-x:auto;padding:16px 2px 6px;scrollbar-width:thin}
+.pc{position:relative;flex:none;display:flex;gap:6px;align-items:center;background:#00000028;border:2px solid transparent;border-radius:14px;padding:6px 8px}
+.pc svg{width:28px;height:28px;flex:none}
+.pc b{font:600 14px Fredoka,sans-serif;display:block;white-space:nowrap}
+.pc .card.mini{width:28px;height:40px}.pc .card.mini svg{width:20px;height:20px}.pc .card.mini b{font-size:11px}
+.pc.on{border-color:var(--acc);background:#ffc93c12}
+.pc.out{opacity:.5}
+.pc.pick{border-color:#ffffff60;border-style:dashed;cursor:pointer}
+.pc.chosen{border-color:var(--acc);border-style:solid;background:#ffc93c26}
+.pc.hit{animation:shake .4s}
+.pc .bubble{top:-14px;left:4px;right:auto;white-space:nowrap;max-width:none}
+.tgs{display:flex;flex-wrap:wrap;gap:6px}
+.hand.full{gap:3vw;padding-top:14px;flex-wrap:nowrap}
+.cw{container-type:inline-size;flex:1 1 0;max-width:var(--w)}
+.hand.full .card.big{width:100%;height:auto;aspect-ratio:5/7;padding:4cqw 3cqw;border-radius:7cqw;box-shadow:0 0 0 3cqw var(--c) inset,0 6px 0 #0a0716;grid-template-rows:auto 1fr auto auto}
+.hand.full .card.big .num{font-size:15cqw;padding-left:4cqw}
+.hand.full .card.big svg{width:62cqw;height:62cqw}
+.hand.full .card.big .nm{font-size:9cqw}
+.hand.full .card.big .tx{display:block;font:700 5.6cqw/1.25 Nunito,sans-serif;padding:2cqw 5cqw 3cqw;text-align:center;color:#4a4060}
+.hand.full .card.big.sel{transform:translateY(-10px);box-shadow:0 0 0 3cqw var(--c) inset,0 0 0 5px var(--acc),0 10px 0 #0a0716}
+.card .tx{display:none}
+.tip{margin:0;text-align:center;color:var(--mute);font-size:14px}
 /* menu */
 .home{position:fixed;inset:0;z-index:20;display:grid;place-items:center;padding:24px;background:radial-gradient(120% 80% at 50% 35%,var(--felt),var(--bg) 60%,var(--felt2));overflow:auto}
 .home[hidden]{display:none}
@@ -181,8 +206,8 @@ body.athome{overflow:hidden}
 .rbtn{min-height:40px;padding:0 12px;border-radius:99px;border:1px solid #ffffff30;background:#ffffff14;font:600 15px Fredoka,sans-serif}
 .rbtn:hover{background:#ffffff26}
 #endReacts{justify-content:center;margin:10px 0 0}
-@media(max-width:760px){.mid{grid-template-columns:minmax(0,1fr)}.log{display:none}}
-@media(max-width:600px){h1{font-size:24px}h1 svg{width:30px;height:30px}.rivals{grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}.rv{padding:8px}.card.mini{width:34px;height:48px}.card.mini svg{width:24px;height:24px}.card.mini b{font-size:12px}.card.big{width:120px;height:168px}.card.big svg{width:84px;height:84px}.status{font-size:16px}.unseen{gap:4px}}
+@media(max-width:760px){.mid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){h1{font-size:24px}h1 svg{width:30px;height:30px}.rivals{grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}.rv{padding:8px}.card.mini{width:34px;height:48px}.card.mini svg{width:24px;height:24px}.card.mini b{font-size:12px}.card.big{width:120px;height:168px}.card.big svg{width:84px;height:84px}.status{font-size:16px}}
 </style>
 </head>
 <body>
@@ -197,10 +222,12 @@ body.athome{overflow:hidden}
     <button class="btn pri" id="bMenu">Menú</button>
   </header>
   <div class="status" id="status"></div>
+  <div class="tabs" id="tabs" role="group" aria-label="Vista"><button data-view="hand" aria-pressed="true">Mi carta</button><button data-view="table" aria-pressed="false">Mesa</button></div>
+  <div class="strip" id="strip" aria-label="Rivales"></div>
   <section class="rivals" id="rivals" aria-label="Rivales"></section>
   <section class="mid">
-    <div class="panel"><h2>Mesa</h2><div class="piles" id="piles"></div><ol class="log" id="log"></ol></div>
-    <div class="panel"><h2 id="unseenTitle">Cartas que no has visto</h2><div class="unseen" id="unseen"></div><div id="knowBox"></div></div>
+    <div class="panel"><h2>Mesa</h2><div class="piles" id="piles"></div></div>
+    <div class="panel"><h2>Lo último</h2><ol class="log" id="log"></ol><div id="knowBox"></div></div>
   </section>
   <section class="me" id="me" aria-label="Tu mano"></section>
 </div>
@@ -244,7 +271,7 @@ body.athome{overflow:hidden}
 <dialog id="dCfg">
   <h2>Ajustes</h2>
   <div class="opts">
-    <div><b>Tiempo para cada jugada</b><div class="seg" id="segSecs"></div><small>Si se acaba, la carta más baja se juega sola. En línea vale el tiempo del anfitrión.</small></div>
+    <div><b>Tiempo para cada jugada</b><div class="seg" id="segSecs"></div><small>Si se acaba, la carta más baja se juega sola. En línea lo elige el anfitrión al crear la sala.</small></div>
     <div><b>Lo que sé</b><div class="seg" id="segKnow"></div><small>Anota lo que descubriste de las cartas de los demás. Apagado, hay que recordarlo.</small></div>
     <div><b>Reacciones</b><div class="seg" id="segReact"></div><small>Globos como «¡Noooo!» o «Ya casi…» de los jugadores y de la computadora.</small></div>
     <div><b>Vibración</b><div class="seg" id="segVibe"></div><small>Vibra cuando te eliminan, cuando alguien reacciona o está por ganar (en Android).</small></div>
@@ -308,6 +335,7 @@ const NAMES=['Lucía','Tomás','Inés','Bruno','Vera'];
 const ME='#ffc93c',COLORS=['#ff8a65','#7fd1ff','#c9a7ff','#8ee59b','#ffd36e'];
 const DIFFS=[['facil','Olvidadiza'],['normal','Normal'],['dificil','Perfecta']];
 const GOALS=[[0,'Según reglas'],[1,'1'],[2,'2'],[3,'3'],[4,'4']];
+const SECS=[[0,'Sin límite'],[15,'15 s'],[20,'20 s'],[30,'30 s'],[45,'45 s']];
 const STEP=1100,SHOW=1700;
 const PROTO=1,PREFIX='monstruos-sala-',ALPHA='ABCDEFGHJKLMNPQRSTUVWXYZ';
 const BEAT=2000,SILENT=15000;
@@ -323,7 +351,7 @@ const GROUP=key=>{let off=0;for(const g of REACTS){if(g[0]===key)return g[2].map
 
 // S = partida completa (sin conexión o del anfitrión); V = lo que muestra esta pantalla
 let S=null,V=null,net=null,timer=null,gen=0,pick={bots:3,diff:'normal',goal:0};
-let paused=false,pendingFn=null,bubbles={},seenKeys=new Set(),lastSend=0,sel={card:null,target:null,guess:null};
+let view='hand',autoKey='',paused=false,pendingFn=null,bubbles={},seenKeys=new Set(),lastSend=0,sel={card:null,target:null,guess:null};
 let cfg={secs:20,know:false,react:true,vibe:true,name:''},clock=null,deadline=0;
 try{Object.assign(cfg,JSON.parse(localStorage.getItem('monstruos-cfg')||'{}'));}catch(e){}
 function saveCfg(){try{localStorage.setItem('monstruos-cfg',JSON.stringify(cfg));}catch(e){}}
@@ -459,7 +487,7 @@ function cardBig(id,o={}){
   if(id==null)return '';
   if(id<0)return `<span class="card big back" aria-label="Carta boca abajo"></span>`;
   const v=val(id),tag=o.btn?'button':'span';
-  return `<${tag} class="card big ${o.sel?'sel':''} ${o.cls||''}" style="--c:${COL[v]}" ${o.btn?`data-hc="${id}"`:''} aria-label="${v}: ${esc(cardName(v))}"><span class="num">${v}</span>${ART.art(v)}<span class="nm">${esc(cardName(v))}</span></${tag}>`;
+  return `<${tag} class="card big ${o.sel?'sel':''} ${o.cls||''}" style="--c:${COL[v]}" ${o.btn?`data-hc="${id}"`:''} aria-label="${v}: ${esc(cardName(v))}"><span class="num">${v}</span>${ART.art(v)}<span class="nm">${esc(cardName(v))}</span><span class="tx">${esc(MC.CARDS[v].text)}</span></${tag}>`;
 }
 function cardMini(id,o={}){
   if(id==null)return `<span class="card mini gone"></span>`;
@@ -480,7 +508,8 @@ function renderIdle(){
   const msg=!net?'Elige en el menú cómo quieres jugar.':net.role==='host'?(net.code?`Sala ${net.code}: invita a tus amigos y reparte.`:'Abriendo la sala…')
     :net.state==='connected'?'Esperando a que el anfitrión reparta…':'Conectando con la sala…';
   $('status').innerHTML=`<span class="dot" style="background:${ME}"></span><span>${esc(msg)}</span>`;
-  ['rivals','piles','log','unseen','knowBox'].forEach(k=>$(k).innerHTML='');
+  ['rivals','strip','piles','log','knowBox'].forEach(k=>$(k).innerHTML='');
+  $('tabs').hidden=true;
   $('me').className='me';$('me').innerHTML='';
 }
 function statusMsg(){
@@ -495,6 +524,14 @@ function statusMsg(){
 function render(){
   if(!V){renderIdle();return;}
   const P=V.players,my=myMove()&&V.phase==='play',open=V.phase==='roundEnd'||V.phase==='over';
+  // al empezar tu turno se vuelve a tu carta
+  const mk=V.gid+':'+V.tick;
+  if(my&&autoKey!==mk){autoKey=mk;view='hand';}
+  document.querySelector('.app').className='app v-'+view;
+  $('tabs').hidden=false;
+  $('tabs').querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===view)));
+  $('tabs').querySelector('[data-view=hand]').classList.toggle('alert',myMove());
+  $('tabs').querySelector('[data-view=hand]').textContent=myMove()&&view!=='hand'?'Mi carta · ¡tu turno!':'Mi carta';
   if(!my)sel={card:null,target:null,guess:null};
   const need=sel.card!=null&&MC.AIM[val(sel.card)]&&val(sel.card)!==10?legalFor(val(sel.card)):[];
   const done=V.phase==='done'&&V.last;
@@ -515,17 +552,18 @@ function render(){
       <div class="row2"><div><span class="lbl">Mano</span><div class="minis">${pl.hand.map(id=>cardMini(id)).join('')||'<span class="card mini gone"></span>'}</div></div>
       <div><span class="lbl">Jugadas</span><div class="minis">${pl.played.map(id=>cardMini(id,{cls:done&&V.last.card===id?'flash':''})).join('')}</div></div></div>
     </div>`;}).join('');
+  // tira de rivales para la vista «Mi carta»
+  $('strip').innerHTML=P.slice(1).map((pl,i)=>{
+    const k=i+1,can=my&&need.includes(k),last=pl.played[pl.played.length-1];
+    const cls=['pc',V.turn===k&&!open?'on':'',pl.out?'out':'',can?'pick':'',sel.target===k?'chosen':'',done&&V.last.t===k?'hit':''].join(' ');
+    return `<div class="${cls}" ${can?`data-tg="${k}" role="button" tabindex="0" aria-label="Elegir a ${esc(pl.name)}"`:''}>${bubble(k)}${face(pl.color,!pl.out)}
+      <div><b>${esc(pl.name)}</b>${moons(pl.tokens,V.goal)}${pl.out?' <span class="badge out">Fuera</span>':pl.shield?' <span class="badge sh">🛡</span>':''}</div>${last!=null?cardMini(last,{cls:done&&V.last.card===last?'flash':''}):''}</div>`;}).join('');
   // centro
   let piles=`<div class="pile"><span class="card mini back deck"></span><b>${V.deck}</b><small>en el mazo</small></div>`;
   piles+=`<div class="pile">${V.aside==null?cardMini(null):open?cardMini(V.aside):cardMini(-1)}<small>${V.aside==null?'ya no hay escondida':open?'la escondida':'escondida'}</small></div>`;
   if(V.asideUp.length)piles+=`<div class="pile"><div class="minis">${V.asideUp.map(id=>cardMini(id)).join('')}</div><small>apartadas</small></div>`;
   $('piles').innerHTML=piles;
   $('log').innerHTML=V.log.slice(1,7).map(t=>`<li>${esc(t)}</li>`).join('');
-  // cartas que no has visto: el total menos lo que está a la vista y lo que tienes
-  const seen={};const add=id=>{if(id!=null&&id>=0)seen[val(id)]=(seen[val(id)]||0)+1;};
-  P.forEach(p=>p.played.forEach(add));V.asideUp.forEach(add);P[0].hand.forEach(add);
-  if(open){P.slice(1).forEach(p=>p.hand.forEach(add));add(V.aside);}
-  $('unseen').innerHTML=[10,9,8,7,6,5,4,3,2,1,0].map(v=>{const left=MC.COUNT[v]-(seen[v]||0);return `<span class="u ${left?'':'zero'}" style="--c:${COL[v]}" title="${esc(cardName(v))}"><b>${v}</b><small>×${left}</small></span>`;}).join('');
   if(cfg.know&&!open){
     const items=[...V.know.map(k=>`${esc(V.players[k.p].name)} tiene ${val(k.card)} (${esc(cardName(val(k.card)))})`),...V.nothave.map(n=>`${esc(V.players[n.p].name)} no tiene ${andList(n.values.map(String))}`)];
     $('knowBox').innerHTML=`<h2 style="margin-top:6px">Lo que sé</h2>${items.length?`<ul class="know">${items.map(t=>`<li>${t}</li>`).join('')}</ul>`:'<p class="hint" style="text-align:left;margin:0">Todavía no sabes nada de las cartas de los demás.</p>'}`;
@@ -533,10 +571,12 @@ function render(){
   // yo
   const me=P[0];
   $('me').className='me '+(V.turn===0&&!open&&!me.out?'on':'');
-  const hand=me.hand.map(id=>cardBig(id,{btn:my,sel:sel.card===id,cls:sel.card!=null&&sel.card!==id?'dim':''})).join('');
+  const w=me.hand.length>1?'min(44vw,280px)':'min(78vw,340px)';
+  const hand=me.hand.map(id=>`<div class="cw">${cardBig(id,{btn:my,sel:sel.card===id,cls:sel.card!=null&&sel.card!==id?'dim':''})}</div>`).join('');
   $('me').innerHTML=`${bubble(0)}<div class="mehead">${face(me.color,!me.out)}<b style="font:600 18px Fredoka,sans-serif">Tú</b>${moons(me.tokens,V.goal)}${badges(me)}<div class="sp"></div>
+      <div class="mhand"><span class="lbl">Tu mano</span><div class="minis">${me.hand.map(id=>cardMini(id)).join('')}</div></div>
       <div><span class="lbl">Jugadas</span><div class="minis">${me.played.map(id=>cardMini(id,{cls:done&&V.last.card===id?'flash':''})).join('')}</div></div></div>
-    <div class="hand">${hand||(me.out?'<p class="hint">Quedaste fuera en esta ronda.</p>':'')}</div>${actionPanel(my)}`;
+    <div class="hand full" style="--w:${w}">${hand||(me.out?'<p class="hint">Quedaste fuera en esta ronda.</p>':'')}</div>${actionPanel(my)}`;
 }
 function actionPanel(my){
   if(!my)return '';
@@ -547,8 +587,8 @@ function actionPanel(my){
   else if(MC.AIM[v]){
     if(!legal.length)h+=`<p class="ask">Todos tienen escudo: se juega sin efecto.</p>`;
     else{
-      h+=`<p class="ask">${sel.target==null?`Elige a quién: toca a un jugador${v===5?' o «A mí»':''}.`:`Contra ${esc(sel.target===0?'ti':V.players[sel.target].name)}.`}</p>`;
-      if(v===5)h+=`<div><button class="btn ${sel.target===0?'on':''}" data-tg="0">A mí</button></div>`;
+      h+=`<p class="ask">${sel.target==null?'Elige a quién:':`Contra ${esc(sel.target===0?'ti':V.players[sel.target].name)}.`}</p>`;
+      h+=`<div class="tgs">${legal.filter(k=>k>0).map(k=>`<button class="btn ${sel.target===k?'on':''}" data-tg="${k}">${esc(V.players[k].name)}</button>`).join('')}${v===5?`<button class="btn ${sel.target===0?'on':''}" data-tg="0">A mí</button>`:''}</div>`;
       if(v===1&&sel.target!=null){
         h+=`<div class="guess">${[0,2,3,4,5,6,7,8,9,10].map(g=>`<button class="gbtn ${sel.guess===g?'on':''}" data-g="${g}" style="--c:${COL[g]}" aria-label="${g}: ${esc(cardName(g))}">${g}</button>`).join('')}</div>`;
         h+=`<p class="ask">${sel.guess==null?'¿Qué carta crees que tiene?':`«¿Tienes ${sel.guess===0?'La Lamparita':'el '+sel.guess}?» (${esc(cardName(sel.guess))})`}</p>`;
@@ -708,7 +748,7 @@ async function hostRoom(){
   try{await loadPeer();}catch(e){setErr(e.message);return;}
   if(net)return;
   stopLocal();
-  net={role:'host',guests:[],bots:[{diff:'normal'}],goal:0,ready:false,code:'',peer:null};
+  net={role:'host',guests:[],bots:[{diff:'normal'}],goal:0,secs:cfg.secs,ready:false,code:'',peer:null};
   openRoom(0);lobbyRender();headerRender();hideHome();
 }
 function openRoom(tries){
@@ -796,7 +836,7 @@ function lobbyChanged(){
   if(!net||net.role!=='host')return;
   if(!V)render();
   const players=lobbySeats();
-  net.guests.forEach((g,i)=>{if(g.conn.open)g.conn.send({type:'lobby',code:net.code,goal:net.goal,players,you:i+1,playing:playing()});});
+  net.guests.forEach((g,i)=>{if(g.conn.open)g.conn.send({type:'lobby',code:net.code,goal:net.goal,secs:net.secs,players,you:i+1,playing:playing()});});
 }
 function deal(){
   if(!net||net.role!=='host'||!net.ready)return;
@@ -806,7 +846,7 @@ function deal(){
   const seats=[{name:myName(),kind:'me'},...net.guests.map(g=>({name:g.name,kind:'remote',pid:g.conn.peer})),
     ...net.bots.map((b,i)=>({name:free[i]||`Computadora ${i+1}`,kind:'bot',diff:b.diff}))];
   ['dOnline','dEnd','dRound'].forEach(d=>{if(isOpen(d))$(d).close();});
-  newGame(seats,{online:true,secs:cfg.secs,goal:net.goal});
+  newGame(seats,{online:true,secs:net.secs,goal:net.goal});
   lobbyChanged();
 }
 async function joinRoom(code){
@@ -835,7 +875,7 @@ async function joinRoom(code){
 }
 function cleanLobby(m){
   const A=Array.isArray(m.players)?m.players.slice(0,6):[];
-  return {code:String(m.code||'').slice(0,4),goal:Number.isInteger(m.goal)&&m.goal>=0&&m.goal<=4?m.goal:0,you:Number.isInteger(m.you)?m.you:-1,playing:!!m.playing,
+  return {secs:Number.isInteger(m.secs)&&m.secs>=0&&m.secs<=120?m.secs:0,code:String(m.code||'').slice(0,4),goal:Number.isInteger(m.goal)&&m.goal>=0&&m.goal<=4?m.goal:0,you:Number.isInteger(m.you)?m.you:-1,playing:!!m.playing,
     players:A.map(p=>(p=p||{},{name:String(p.name??'').slice(0,24),kind:p.kind==='bot'?'bot':p.kind==='me'?'me':'remote',diff:DIFFS.some(d=>d[0]===p.diff)?p.diff:'normal'}))};
 }
 // un invitado nunca confía en la forma de lo que llega
@@ -900,7 +940,8 @@ function lobbyRender(){
       <small class="hint">${net.ready?'Tus amigos abren «En línea» y lo escriben en «Unirme».':'Abriendo la sala…'}</small>
       <div class="opts"><div><b>Mesa: ${total} de 6</b><div class="lobby">${rows}</div>
         <button class="btn" data-on="ba" ${total>=6?'disabled':''}>Agregar computadora</button>${total<2?'<small>Se necesitan al menos 2 jugadores.</small>':''}</div>
-      <div><b>Lunas para ganar</b><div class="seg">${GOALS.map(([k,l])=>`<button aria-pressed="${net.goal===k}" data-on="goal" data-g="${k}">${l}</button>`).join('')}</div></div></div>`;
+      <div><b>Lunas para ganar</b><div class="seg">${GOALS.map(([k,l])=>`<button aria-pressed="${net.goal===k}" data-on="goal" data-g="${k}">${l}</button>`).join('')}</div></div>
+      <div><b>Tiempo para cada jugada</b><div class="seg">${SECS.map(([k,l])=>`<button aria-pressed="${net.secs===k}" data-on="secs" data-s="${k}">${l}</button>`).join('')}</div><small>Si se acaba, la carta más baja de quien tiene el turno se juega sola.</small></div></div>`;
     row.innerHTML=`<button class="btn" data-on="leave">Cerrar sala</button><button class="btn" data-on="close">Volver</button><button class="btn pri" data-on="deal" ${total<2||!net.ready?'disabled':''}>${playing()?'Repartir de nuevo':'Repartir'}</button>`;
     return;
   }
@@ -910,7 +951,8 @@ function lobbyRender(){
     const rows=L.players.map((p,i)=>seatRow(i===0?ME:COLORS[i-1],p.kind==='bot'?'Computadora':p.name+(i===L.you?' (tú)':''),`<small>${p.kind==='me'?'Anfitrión':p.kind==='bot'?diffName(p.diff):'Conectado'}</small>`)).join('');
     body.innerHTML=`<p style="margin:0;text-align:center">Sala</p><div class="code">${esc(L.code)}</div>
       <div class="opts"><div><b>Mesa: ${L.players.length} de 6</b><div class="lobby">${rows}</div></div>
-      <div><b>Lunas para ganar:</b> ${L.goal?L.goal:'según las reglas'}</div></div>
+      <div><b>Lunas para ganar:</b> ${L.goal?L.goal:'según las reglas'}</div>
+      <div><b>Tiempo para cada jugada:</b> ${L.secs?L.secs+' s':'sin límite'}</div></div>
       <small class="hint">${L.playing?'Partida en curso.':'Esperando a que el anfitrión reparta…'}</small>`;
   }
   row.innerHTML=`<button class="btn" data-on="leave">Salir de la sala</button><button class="btn pri" data-on="close">Volver</button>`;
@@ -928,6 +970,7 @@ $('dOnline').addEventListener('click',e=>{
     case 'br':net.bots.splice(k,1);lobbyChanged();break;
     case 'bd':if(net.bots[k]){net.bots[k].diff=b.dataset.d;lobbyChanged();}break;
     case 'goal':net.goal=+b.dataset.g;lobbyChanged();break;
+    case 'secs':net.secs=+b.dataset.s;lobbyChanged();break;
     case 'deal':deal();break;
   }
 });
@@ -956,7 +999,7 @@ function segs(){
 }
 function cfgSegs(){
   const seg=(id,opts,cur,attr)=>$(id).innerHTML=opts.map(([k,l])=>`<button aria-pressed="${cur===k}" data-${attr}="${k}">${l}</button>`).join('');
-  seg('segSecs',[[0,'Sin límite'],[15,'15 s'],[20,'20 s'],[30,'30 s'],[45,'45 s']],cfg.secs,'s');
+  seg('segSecs',SECS,cfg.secs,'s');
   seg('segKnow',[[true,'Activado'],[false,'Apagado']],cfg.know,'v');
   seg('segReact',[[true,'Activadas'],[false,'Desactivadas']],cfg.react,'v');
   seg('segVibe',[[true,'Sí'],[false,'No']],cfg.vibe,'v');
@@ -984,7 +1027,8 @@ $('bRulesOk').onclick=()=>$('dRules').close();
 $('bCancel').onclick=()=>$('dNew').close();
 $('bStart').onclick=()=>{$('dNew').close();offlineGame(pick.bots,pick.diff,pick.goal);};
 $('bSecOk').onclick=()=>$('dSecret').close();
-$('bSeeTable').onclick=()=>$('dEnd').close();
+$('bSeeTable').onclick=()=>{$('dEnd').close();view='table';render();};
+$('tabs').addEventListener('click',e=>{const b=e.target.closest('[data-view]');if(b){view=b.dataset.view;render();}});
 $('bEndMenu').onclick=()=>{$('dEnd').close();showHome();};
 $('bAgain').onclick=()=>{
   $('dEnd').close();
@@ -1002,7 +1046,7 @@ document.addEventListener('click',e=>{
     switch(x.dataset.x){
       case 'reacts':$('reacts').hidden=!$('reacts').hidden;x.setAttribute('aria-expanded',String(!$('reacts').hidden));return;
       case 'result':showRound();return;
-      case 'closeRound':$('dRound').close();return;
+      case 'closeRound':$('dRound').close();view='table';render();return;
       case 'next':nextRound();return;
       case 'cancel':sel={card:null,target:null,guess:null};render();return;
       case 'go':{
