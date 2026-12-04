@@ -196,6 +196,40 @@ h1,.win,dialog h2{font-family:Creepster,cursive;font-weight:400;letter-spacing:.
 .announce small{color:var(--mute);font-size:14px}
 .announce .card.big{width:150px;height:210px}
 .announce .card.big svg{width:112px;height:112px}
+.cards:has(.duel){display:block}
+.duel{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:4px;margin:4px 0}
+.duel .side{display:grid;justify-items:center;gap:6px}
+.duel .side small{position:relative;z-index:1;margin-top:8px;font:700 15px Nunito,sans-serif;color:var(--mute);max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.duel .hit{position:relative}
+.duel .card.big{width:118px;height:165px}
+.duel .card.big svg{width:80px;height:80px}
+.duel .card.big .tx{display:none}
+.duel .card.big .nm{font-size:12.5px;line-height:1}
+.duel .vs{font:400 34px/1 Creepster,cursive;color:var(--acc);text-shadow:0 2px 0 #000;animation:vsPop .45s .5s both}
+.duel .l{animation:dInL .45s ease-out both}
+.duel .r{animation:dInR .45s ease-out both}
+.duel .l .hit{animation:lungeL .3s .95s ease-in-out 2}
+.duel .r .hit{animation:lungeR .3s .95s ease-in-out 2}
+.duel .d-win .card.big{animation:winGlow .5s 1.6s forwards}
+.duel .d-lose .card.big{animation:loseFall .6s 1.6s forwards}
+.duel .d-lose .hit::after{content:'✖';position:absolute;inset:0;display:grid;place-items:center;font:400 90px/1 Creepster,cursive;color:#d8513b;text-shadow:0 3px 0 #000;opacity:0;animation:fadeIn .3s 1.9s forwards}
+.duel .d-tie .card.big{animation:tieShake .4s 1.6s}
+.duel .res{grid-column:1/-1;display:grid;justify-items:center;gap:2px;margin-top:10px;animation:resIn .4s 1.9s both}
+.duel .res b{font:400 32px/1.1 Creepster,cursive;letter-spacing:.02em}
+.duel .res span{color:var(--mute);font-size:15px}
+.duel.d-win .res b{color:#a9d46a}.duel.d-lose .res b{color:#e2674c}.duel.d-tie .res b{color:var(--acc)}
+@keyframes dInL{from{opacity:0;transform:translateX(-70%) rotate(-14deg)}to{opacity:1;transform:none}}
+@keyframes dInR{from{opacity:0;transform:translateX(70%) rotate(14deg)}to{opacity:1;transform:none}}
+@keyframes vsPop{0%{opacity:0;transform:scale(0)}70%{opacity:1;transform:scale(1.5)}100%{transform:scale(1)}}
+@keyframes lungeL{50%{transform:translateX(16px) rotate(4deg)}}
+@keyframes lungeR{50%{transform:translateX(-16px) rotate(-4deg)}}
+@keyframes winGlow{to{transform:scale(1.07) translateY(-4px);filter:drop-shadow(0 0 14px #e0b84a)}}
+@keyframes loseFall{to{transform:rotate(9deg) translateY(4px);filter:grayscale(1) brightness(.55)}}
+@keyframes tieShake{25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}
+@keyframes fadeIn{to{opacity:1}}
+@keyframes resIn{from{opacity:0;transform:scale(.7)}to{opacity:1;transform:none}}
+@media(max-width:400px){.duel .card.big{width:104px;height:146px}.duel .card.big svg{width:70px;height:70px}.duel .vs{font-size:26px}}
+@media(prefers-reduced-motion:reduce){.duel *,.duel *::after{animation-duration:.01ms!important;animation-delay:0s!important;animation-iteration-count:1!important}}
 @keyframes annIn{from{opacity:0;transform:translate(-50%,-14px) scale(.92)}to{opacity:1;transform:translateX(-50%)}}
 @media(prefers-reduced-motion:reduce){.announce.show{animation:none}}
 /* menu */
@@ -361,8 +395,8 @@ body.athome{overflow:hidden}
   <div class="row" style="justify-content:center"><button class="btn" id="bSeeTable">Ver la mesa</button><button class="btn" id="bEndMenu">Menú</button><button class="btn pri" id="bAgain">Jugar otra vez</button></div>
 </dialog>
 
-<script src="engine.js?v=4"></script>
-<script src="art.js?v=4"></script>
+<script src="engine.js?v=5"></script>
+<script src="art.js?v=5"></script>
 <script>
 {
 const ART=window.MCArt,val=MC.val,COL=ART.COL;
@@ -581,9 +615,9 @@ function statusMsg(){
 function render(){
   if(!V){renderIdle();return;}
   const P=V.players,my=myMove()&&V.phase==='play',open=V.phase==='roundEnd'||V.phase==='over';
-  // al empezar tu turno se vuelve a tu carta
-  const mk=V.gid+':'+V.tick;
-  if(my&&autoKey!==mk){autoKey=mk;view='hand';}
+  // cambio automático: tu carta en tu turno, la mesa en los demás (se puede alternar cuando quieras)
+  const mk=V.gid+':'+(myMove()?'mine':'other');
+  if(autoKey!==mk){autoKey=mk;view=myMove()?'hand':'table';}
   document.querySelector('.app').className='app v-'+view;
   $('tabs').hidden=false;
   $('tabs').querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===view)));
@@ -674,6 +708,16 @@ function announce(){
   const el=$('announce');el.hidden=false;el.classList.remove('show');void el.offsetWidth;el.classList.add('show');
   annUntil=Date.now()+ANN;clearTimeout(annT);annT=setTimeout(()=>{$('announce').hidden=true;},ANN);
 }
+// animación de batalla del duelo (carta 3), solo para los dos involucrados
+function duelHtml(D){
+  const R={win:['¡Ganas el duelo!',`${esc(D.foe)} queda fuera.`],lose:['Pierdes el duelo','Quedas fuera de esta ronda.'],tie:['¡Empate!','Nadie queda fuera.']}[D.res];
+  const me='d-'+D.res,fo='d-'+({win:'lose',lose:'win',tie:'tie'})[D.res];
+  return `<div class="duel d-${D.res}" role="img" aria-label="${R[0]} ${R[1]}">
+<div class="side l ${me}"><div class="hit">${cardBig(D.mine)}</div><small>Tú</small></div>
+<div class="vs" aria-hidden="true">VS</div>
+<div class="side r ${fo}"><div class="hit">${cardBig(D.theirs)}</div><small>${esc(D.foe)}</small></div>
+<div class="res"><b>${R[0]}</b><span>${R[1]}</span></div></div>`;
+}
 // ventanas que dependen de lo que llega: secretos, decisiones, fin de ronda
 function afterView(){
   if(!V)return;
@@ -684,7 +728,9 @@ function afterView(){
   if(V.secret&&!seenKeys.has(key('s'+V.secret.seq))){
     seenKeys.add(key('s'+V.secret.seq));
     $('secT').textContent=V.secret.title;$('secP').textContent=V.secret.text;
-    $('secCards').innerHTML=V.secret.cards.map(id=>cardBig(id)).join('');
+    const D=V.secret.duel;
+    $('secCards').innerHTML=D?duelHtml(D):V.secret.cards.map(id=>cardBig(id)).join('');
+    if(D&&D.res==='lose')buzz([60,40,160]);
     if(!isOpen('dSecret'))$('dSecret').showModal();
   }
   if(V.pending&&V.pending.p===0&&V.pending.card>=0&&!seenKeys.has(key('p'+V.tick+V.pending.type))){
@@ -1022,7 +1068,7 @@ function cleanView(v){
   const n=players.length,seat=x=>I(x,0,n-1,null);
   const L=v.last&&typeof v.last==='object'?{p:seat(v.last.p),card:pid(v.last.card),t:seat(v.last.t),guess:I(v.last.guess,0,10,null),note:T(v.last.note,8)}:null;
   const pd=v.pending&&typeof v.pending==='object'?{p:I(v.pending.p,0,n-1,0),type:v.pending.type==='aside'?'aside':'top',card:id(v.pending.card)}:null;
-  const sc=v.secret&&typeof v.secret==='object'?{seq:I(v.secret.seq,0,1e9,0),title:T(v.secret.title,80),text:T(v.secret.text,200),cards:A(v.secret.cards,3).map(pid)}:null;
+  const sc=v.secret&&typeof v.secret==='object'?{seq:I(v.secret.seq,0,1e9,0),title:T(v.secret.title,80),text:T(v.secret.text,200),cards:A(v.secret.cards,3).map(pid),duel:v.secret.duel&&typeof v.secret.duel==='object'?{mine:pid(v.secret.duel.mine),theirs:pid(v.secret.duel.theirs),foe:T(v.secret.duel.foe,24),res:['win','lose','tie'].includes(v.secret.duel.res)?v.secret.duel.res:'tie'}:null}:null;
   const rs=v.result&&typeof v.result==='object'?{winners:A(v.result.winners,6).map(x=>I(x,0,n-1,0)),why:['last','lamp','high','tie'].includes(v.result.why)?v.result.why:'high',round:I(v.result.round,0,999,0)}:null;
   return {online:true,gid:T(v.gid,12),tick:I(v.tick,0,1e9,0),round:I(v.round,0,999,0),goal:I(v.goal,1,9,2),secs:I(v.secs,0,120,0),
     phase:['play','decide','done','roundEnd','over'].includes(v.phase)?v.phase:'play',turn:I(v.turn,0,n-1,0),players,deck:I(v.deck,0,21,0),

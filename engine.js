@@ -42,7 +42,7 @@ function A(S, i, you, other) { return i === S.you ? you : `${S.players[i].name} 
 function N(S, i) { return i === S.you ? 'tú' : S.players[i].name; }
 const andJoin = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' y ' + a[a.length - 1];
 function addLog(S, t) { S.log.unshift(t); S.log = S.log.slice(0, 40); }
-function secret(S, i, title, text, cards) { S.secret[i] = { seq: ++S.secretSeq, title, text, cards: cards || [] }; }
+function secret(S, i, title, text, cards, duel) { S.secret[i] = { seq: ++S.secretSeq, title, text, cards: cards || [] }; if (duel) S.secret[i].duel = duel; }
 
 function newRound(S) {
   S.round++;
@@ -183,8 +183,9 @@ function play(S, i, move) {
       if (t == null) { noOne(); break; }
       const q = S.players[t], mv = val(me), tv = val(q.hand[0]);
       addLog(S, t === S.you ? `${p.name} te reta a un duelo con ${nm}.` : `${A(S, i, 'Retas', 'reta')} a ${q.name} a un duelo con ${nm}.`);
-      secret(S, i, `Duelo con ${q.name}`, `${q.name} tiene ${cname(q.hand[0])} (${tv}); tú, ${cname(me)} (${mv}).`, [q.hand[0]]);
-      secret(S, t, `Duelo con ${p.name}`, `${p.name} tiene ${cname(me)} (${mv}); tú, ${cname(q.hand[0])} (${tv}).`, [me]);
+      const res = mv === tv ? 'tie' : mv > tv ? 'win' : 'lose', inv = { tie: 'tie', win: 'lose', lose: 'win' };
+      secret(S, i, `Duelo con ${q.name}`, `${q.name} tiene ${cname(q.hand[0])} (${tv}); tú, ${cname(me)} (${mv}).`, [q.hand[0]], { mine: me, theirs: q.hand[0], foe: q.name, res });
+      secret(S, t, `Duelo con ${p.name}`, `${p.name} tiene ${cname(me)} (${mv}); tú, ${cname(q.hand[0])} (${tv}).`, [me], { mine: q.hand[0], theirs: me, foe: p.name, res: inv[res] });
       if (mv === tv) { addLog(S, 'Empate: nadie queda fuera.'); S.know[i][q.hand[0]] = t; S.know[t][me] = i; S.last.note = 'tie'; }
       else if (mv > tv) { eliminate(S, t, 'en el duelo'); S.last.note = 'win'; }
       else { eliminate(S, i, 'en el duelo'); S.last.note = 'lose'; }
