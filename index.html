@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Monstruos del Clóset</title>
-<meta name="theme-color" content="#1b1530">
+<meta name="theme-color" content="#16131c">
 <meta name="description" content="Juego de cartas: quédate con el monstruo más fuerte hasta el final de la ronda.">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -14,7 +14,7 @@
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@500;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Creepster&family=Grenze:wght@600;700&family=Fredoka:wght@500;600;700&family=Nunito:wght@500;700;800&display=swap" rel="stylesheet">
 <style>
 /* VOICE occasion: a short bluffing card game against the computer or friends, spooky but cute
    IDEA a kid's bedroom at night: the closet door ajar, monsters fighting over who rules the room
@@ -22,7 +22,7 @@
    COLOUR deep night purple table, warm white cards framed in one hue per number, moon-yellow accent for "your move"
    TYPE Fredoka for numbers and titles + Nunito for text
    LAYOUT two views: «Mi carta» (your card full size, rivals in a strip, the action panel) and «Mesa» (rivals with what they played, deck, hidden card, log) */
-:root{color-scheme:dark;--bg:#1b1530;--felt:#2a2050;--felt2:#100c1f;--ink:#f4f1fb;--mute:#b6acd0;--card:#fbf7ee;--acc:#ffc93c;--bad:#ff6b5b;--good:#5fd39a}
+:root{color-scheme:dark;--bg:#16131c;--felt:#2a2433;--felt2:#0b090e;--ink:#efe8d8;--mute:#b0a6b4;--card:#ecdfbf;--acc:#e0b84a;--bad:#ff6b5b;--good:#5fd39a}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
 body{margin:0;background:radial-gradient(120% 80% at 50% 40%,var(--felt),var(--bg) 60%,var(--felt2));background-attachment:fixed;color:var(--ink);font:16px/1.45 Nunito,system-ui,sans-serif;overflow-x:clip;padding:env(safe-area-inset-top,0) env(safe-area-inset-right,0) env(safe-area-inset-bottom,0) env(safe-area-inset-left,0)}
@@ -171,6 +171,33 @@ dialog p,dialog li{font-size:16px}
 .hand.full .card.big.sel{transform:translateY(-10px);box-shadow:0 0 0 3cqw var(--c) inset,0 0 0 5px var(--acc),0 10px 0 #0a0716}
 .card .tx{display:none}
 .tip{margin:0;text-align:center;color:var(--mute);font-size:14px}
+/* cartas con tinta */
+.card{background:radial-gradient(circle at 50% 38%,#f2e7c9,#dcc99f 72%,#c3ab7d);box-shadow:inset 0 0 0 2px #1b1612,inset 0 0 0 4px var(--c),inset 0 0 0 5px #1b1612,0 3px 0 #08060a;color:#241a12}
+.card.mini{box-shadow:inset 0 0 0 2px #1b1612,inset 0 0 0 3.5px var(--c),0 2px 0 #08060a}
+.card.mini b{font:400 15px/1 Creepster,cursive;color:#1b1612}
+.card.big{box-shadow:inset 0 0 0 3px #1b1612,inset 0 0 0 7px var(--c),inset 0 0 0 9px #1b1612,0 4px 0 #08060a}
+.card.big .num{font:400 32px/1 Creepster,cursive;color:#1b1612;padding-left:8px}
+.card.big .nm{font:700 15px/1.05 Grenze,serif}
+.hand.full .card.big{box-shadow:inset 0 0 0 1.2cqw #1b1612,inset 0 0 0 3.4cqw var(--c),inset 0 0 0 4.4cqw #1b1612,0 6px 0 #08060a}
+.hand.full .card.big .num{font-size:17cqw;padding-left:6cqw}
+.hand.full .card.big .nm{font-size:10cqw}
+.hand.full .card.big .tx{color:#4a3a2a}
+.card.back,.card.big.back{background:radial-gradient(circle at 50% 45%,#3a3046,#1d1824 75%)}
+.card.back::after{box-shadow:inset -4px 2px 0 0 #e8ddb5}
+.card.big.back::after{box-shadow:inset -12px 6px 0 0 #e8ddb5}
+.gbtn{background:#ecdfbf;color:#1b1612;font:400 20px Creepster,cursive}
+.gbtn.on{background:var(--c);color:#fff}
+h1,.win,dialog h2{font-family:Creepster,cursive;font-weight:400;letter-spacing:.02em}
+.announce{position:fixed;left:50%;top:max(12vh,70px);transform:translateX(-50%);z-index:18;width:min(380px,calc(100vw - 28px));background:#1d1824f2;border:2px solid var(--acc);border-radius:18px;padding:14px 16px;display:grid;justify-items:center;gap:8px;text-align:center;box-shadow:0 20px 60px #000d;pointer-events:none}
+.announce[hidden]{display:none}
+.announce.show{animation:annIn .28s ease-out}
+.announce b{font:600 19px/1.25 Fredoka,sans-serif}
+.announce .gs{font:700 16px Nunito,sans-serif;color:var(--acc)}
+.announce small{color:var(--mute);font-size:14px}
+.announce .card.big{width:150px;height:210px}
+.announce .card.big svg{width:112px;height:112px}
+@keyframes annIn{from{opacity:0;transform:translate(-50%,-14px) scale(.92)}to{opacity:1;transform:translateX(-50%)}}
+@media(prefers-reduced-motion:reduce){.announce.show{animation:none}}
 /* menu */
 .home{position:fixed;inset:0;z-index:20;display:grid;place-items:center;padding:24px;background:radial-gradient(120% 80% at 50% 35%,var(--felt),var(--bg) 60%,var(--felt2));overflow:auto}
 .home[hidden]{display:none}
@@ -232,6 +259,7 @@ body.athome{overflow:hidden}
   <section class="me" id="me" aria-label="Tu mano"></section>
 </div>
 <div class="reacts" id="reacts" role="dialog" aria-label="Reacciones" hidden></div>
+<div class="announce" id="announce" role="status" aria-live="polite" hidden></div>
 
 <div class="home" id="home" hidden>
   <div class="box">
@@ -336,7 +364,7 @@ const ME='#ffc93c',COLORS=['#ff8a65','#7fd1ff','#c9a7ff','#8ee59b','#ffd36e'];
 const DIFFS=[['facil','Olvidadiza'],['normal','Normal'],['dificil','Perfecta']];
 const GOALS=[[0,'Según reglas'],[1,'1'],[2,'2'],[3,'3'],[4,'4']];
 const SECS=[[0,'Sin límite'],[15,'15 s'],[20,'20 s'],[30,'30 s'],[45,'45 s']];
-const STEP=1100,SHOW=1700;
+const STEP=1100,SHOW=2500,ANN=2100;
 const PROTO=1,PREFIX='monstruos-sala-',ALPHA='ABCDEFGHJKLMNPQRSTUVWXYZ';
 const BEAT=2000,SILENT=15000;
 const REACTS=[
@@ -351,7 +379,7 @@ const GROUP=key=>{let off=0;for(const g of REACTS){if(g[0]===key)return g[2].map
 
 // S = partida completa (sin conexión o del anfitrión); V = lo que muestra esta pantalla
 let S=null,V=null,net=null,timer=null,gen=0,pick={bots:3,diff:'normal',goal:0};
-let view='hand',autoKey='',paused=false,pendingFn=null,bubbles={},seenKeys=new Set(),lastSend=0,sel={card:null,target:null,guess:null};
+let view='hand',autoKey='',annKey='',annUntil=0,annT=null,deferT=null,paused=false,pendingFn=null,bubbles={},seenKeys=new Set(),lastSend=0,sel={card:null,target:null,guess:null};
 let cfg={secs:20,know:false,react:true,vibe:true,name:''},clock=null,deadline=0;
 try{Object.assign(cfg,JSON.parse(localStorage.getItem('monstruos-cfg')||'{}'));}catch(e){}
 function saveCfg(){try{localStorage.setItem('monstruos-cfg',JSON.stringify(cfg));}catch(e){}}
@@ -367,7 +395,7 @@ const isOpen=id=>$(id).open;
 function newGame(seats,opt={}){
   gen++;clearTimeout(timer);stopClock();
   paused=false;pendingFn=null;bubbles={};seenKeys=new Set();sel={card:null,target:null,guess:null};
-  $('reacts').hidden=true;hideHome();
+  $('reacts').hidden=true;hideAnnounce();hideHome();
   ['dRound','dEnd','dSecret','dPeek'].forEach(d=>{if(isOpen(d))$(d).close();});
   S=MC.newGame(seats.map((s,p)=>Object.assign({color:p===0?ME:COLORS[p-1]},s)),opt);
   sync();schedule();
@@ -509,7 +537,7 @@ function renderIdle(){
     :net.state==='connected'?'Esperando a que el anfitrión reparta…':'Conectando con la sala…';
   $('status').innerHTML=`<span class="dot" style="background:${ME}"></span><span>${esc(msg)}</span>`;
   ['rivals','strip','piles','log','knowBox'].forEach(k=>$(k).innerHTML='');
-  $('tabs').hidden=true;
+  $('tabs').hidden=true;hideAnnounce();
   $('me').className='me';$('me').innerHTML='';
 }
 function statusMsg(){
@@ -599,9 +627,30 @@ function actionPanel(my){
   h+=`<div class="row" style="margin-top:4px"><button class="btn" data-x="cancel">Cambiar de carta</button><button class="btn ${v===10?'danger':'pri'}" data-x="go" ${ready?'':'disabled'}>${v===10?'Jugar de todos modos':'Jugar'}</button></div></div>`;
   return h;
 }
+// aviso en todas las pantallas: quién jugó qué carta y contra quién
+function hideAnnounce(){clearTimeout(annT);annUntil=0;$('announce').hidden=true;}
+function announce(){
+  if(!V||!V.last||!['done','decide','roundEnd','over'].includes(V.phase))return;
+  const L=V.last,P=V.players,a=P[L.p];
+  if(!a)return;
+  const key=V.gid+':'+V.round+':'+L.p+':'+a.played.length+':'+L.card;
+  if(key===annKey)return;
+  annKey=key;
+  const v=val(L.card),nm=cardName(v);
+  let tgt='';
+  if(L.t!=null&&P[L.t])tgt=L.t===L.p?(a.me?' en tu propia carta':' en su propia carta'):' contra '+(P[L.t].me?'ti':esc(P[L.t].name));
+  const head=`${a.me?'Juegas':esc(a.name)+' juega'}: ${esc(nm)}${tgt}`;
+  const gs=L.guess!=null?`<span class="gs">«¿Tienes ${L.guess===0?'La Lamparita':'el '+L.guess}?»</span>`:'';
+  $('announce').innerHTML=`<b>${head}</b>${gs}${cardBig(L.card)}<small>${esc(MC.CARDS[v].text)}</small>`;
+  const el=$('announce');el.hidden=false;el.classList.remove('show');void el.offsetWidth;el.classList.add('show');
+  annUntil=Date.now()+ANN;clearTimeout(annT);annT=setTimeout(()=>{$('announce').hidden=true;},ANN);
+}
 // ventanas que dependen de lo que llega: secretos, decisiones, fin de ronda
 function afterView(){
   if(!V)return;
+  announce();
+  // los secretos y decisiones esperan a que todos vean la jugada
+  if(Date.now()<annUntil){clearTimeout(deferT);deferT=setTimeout(afterView,annUntil-Date.now()+40);return;}
   const key=k=>V.gid+':'+k;
   if(V.secret&&!seenKeys.has(key('s'+V.secret.seq))){
     seenKeys.add(key('s'+V.secret.seq));
@@ -723,7 +772,7 @@ function netError(err){
 }
 function setErr(t){$('onErr').textContent=t||'';}
 function saveName(){const i=$('inName');if(i){cfg.name=i.value.trim().slice(0,16);saveCfg();}}
-function stopLocal(){gen++;clearTimeout(timer);stopClock();paused=false;pendingFn=null;bubbles={};S=null;V=null;['dEnd','dRound','dSecret','dPeek'].forEach(d=>{if(isOpen(d))$(d).close();});render();}
+function stopLocal(){gen++;clearTimeout(timer);stopClock();hideAnnounce();paused=false;pendingFn=null;bubbles={};S=null;V=null;['dEnd','dRound','dSecret','dPeek'].forEach(d=>{if(isOpen(d))$(d).close();});render();}
 function homeIfIdle(){if(!S&&!net)showHome();}
 function teardown(){if(!net)return;const n=net;net=null;clearInterval(n.hb);try{n.peer.destroy();}catch(e){}headerRender();}
 function headerRender(){$('bOnline').textContent=net&&net.code?`Sala ${net.code}`:'Sala';$('bOnline').hidden=!net;}
@@ -980,7 +1029,7 @@ $('dMsg').addEventListener('close',homeIfIdle);
 
 /* --- menú --- */
 function showHome(){
-  $('reacts').hidden=true;
+  $('reacts').hidden=true;hideAnnounce();
   if(S&&!S.online&&S.phase!=='over'&&!paused){paused=true;stopClock();}
   const cont=!!net||(!!V&&V.phase!=='over');
   $('hContinue').hidden=!cont;$('hContinue').textContent=net?'Volver a la sala':'Continuar partida';
@@ -1072,6 +1121,7 @@ document.addEventListener('keydown',e=>{
 // referencia de cartas en las reglas y logo del menú
 $('refList').innerHTML=[10,9,8,7,6,5,4,3,2,1,0].map(v=>`<li><span class="card mini" style="--c:${COL[v]}"><b>${v}</b>${ART.art(v)}</span><span><b>${esc(cardName(v))}</b> (×${MC.COUNT[v]}): ${esc(MC.CARDS[v].text)}</span></li>`).join('');
 $('homeLogo').innerHTML=ART.art(5)+ART.art(10)+ART.art(4);
+document.querySelector('header h1 svg').outerHTML=ART.art(10);
 buildReacts();headerRender();render();showHome();
 }
 </script>
