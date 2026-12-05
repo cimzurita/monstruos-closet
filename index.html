@@ -252,6 +252,7 @@ body.athome{overflow:hidden}
 .seat .ctl{flex-basis:100%;display:flex;gap:6px;align-items:center;justify-content:space-between;flex-wrap:wrap}
 .seat .seg button{min-height:36px;min-width:0;padding:0 8px;font-size:13px}
 .seat .btn{min-height:36px;padding:0 10px;font-size:13px}
+.seat .btn.danger{background:#b4432f;border-color:#b4432f;color:#fff}
 .txt{width:100%;min-height:44px;border-radius:12px;border:1px solid #ffffff40;background:#00000040;color:var(--ink);padding:0 12px;font:inherit}
 .txt:focus-visible{outline:3px solid var(--acc);outline-offset:1px}
 .codein{text-transform:uppercase;letter-spacing:.25em;font:700 22px Fredoka,sans-serif;text-align:center;max-width:150px}
@@ -395,8 +396,8 @@ body.athome{overflow:hidden}
   <div class="row" style="justify-content:center"><button class="btn" id="bSeeTable">Ver la mesa</button><button class="btn" id="bEndMenu">Menú</button><button class="btn pri" id="bAgain">Jugar otra vez</button></div>
 </dialog>
 
-<script src="engine.js?v=5"></script>
-<script src="art.js?v=5"></script>
+<script src="engine.js?v=6"></script>
+<script src="art.js?v=6"></script>
 <script>
 {
 const ART=window.MCArt,val=MC.val,COL=ART.COL;
@@ -851,11 +852,11 @@ function stopLocal(){gen++;clearTimeout(timer);stopClock();hideAnnounce();paused
 function homeIfIdle(){if(!S&&!net)showHome();}
 function teardown(){if(!net)return;const n=net;net=null;clearInterval(n.hb);try{n.peer.destroy();}catch(e){}headerRender();}
 function headerRender(){$('bOnline').textContent=net&&net.code?`Sala ${net.code}`:'Sala';$('bOnline').hidden=!net;}
-function lost(msg){
+function lost(msg,title){
   if(!net)return;
   teardown();S=null;V=null;stopClock();render();
   ['dOnline','dEnd','dRound','dSecret','dPeek'].forEach(d=>{if(isOpen(d))$(d).close();});
-  $('msgT').textContent='Sala cerrada';$('msgP').textContent=msg;$('dMsg').showModal();
+  $('msgT').textContent=title||'Sala cerrada';$('msgP').textContent=msg;$('dMsg').showModal();
 }
 function leaveRoom(){
   if(!net)return;
@@ -908,6 +909,7 @@ function onGuestConn(peer,conn){
     const reject=why=>{try{conn.send({type:'reject',why});}catch(e){}setTimeout(()=>conn.close(),600);};
     if(m.proto!==PROTO)return reject('Tu versión del juego es distinta a la del anfitrión. Recarga la página.');
     let tok=typeof m.token==='string'?m.token.slice(0,40):'';
+    if(tok&&net.banned&&net.banned.has(tok))return reject('El anfitrión te sacó de esta sala.');
     // la misma persona que regresa: se cierra la conexión vieja que quedó colgada
     const old=tok&&net.guests.find(g=>g.token===tok);
     if(old){if(Date.now()-old.seen>4000){net.guests.splice(net.guests.indexOf(old),1);try{old.conn.close();}catch(e){}}else tok='';}
@@ -963,6 +965,27 @@ function dropGuest(conn){
       const pl=S.players[q];
       if(S.phase==='over'){pl.kind='bot';pl.off=true;}
       else{pl.away=true;pl.awayUntil=Date.now()+AWAY;S.log.unshift(`${pl.name} perdió la conexión. Esperamos ${AWAY/1000} s a que regrese.`);}
+      sync();schedule();
+    }
+  }
+  lobbyChanged();
+}
+function kick(pid){
+  if(!net||net.role!=='host')return;
+  const k=net.guests.findIndex(g=>g.conn.peer===pid);
+  net.kickAsk=null;
+  if(k<0){lobbyChanged();return;}
+  const g=net.guests[k];
+  net.guests.splice(k,1);
+  (net.banned=net.banned||new Set());if(g.token)net.banned.add(g.token);
+  try{if(g.conn.open)g.conn.send({type:'kicked'});}catch(e){}
+  setTimeout(()=>{try{g.conn.close();}catch(e){}},600);
+  if(S&&S.online){
+    const q=S.players.findIndex(p=>p.kind==='remote'&&p.pid===pid);
+    if(q>=0){
+      const pl=S.players[q];
+      pl.kind='bot';pl.off=true;pl.away=false;pl.awayUntil=0;pl.token=null;
+      if(S.phase!=='over')S.log.unshift(`${pl.name} salió de la sala. Juega la computadora en su lugar.`);
       sync();schedule();
     }
   }
@@ -1082,6 +1105,7 @@ function onHostMsg(msg,fail){
   if(msg.type==='ping'){if(net.conn&&net.conn.open)net.conn.send({type:'pong'});return;}
   if(msg.type==='reject'){fail(String(msg.why||'El anfitrión no aceptó la conexión.').slice(0,200),true);return;}
   if(msg.type==='bye'){lost('El anfitrión cerró la sala.');return;}
+  if(msg.type==='kicked'){lost('El anfitrión te sacó de la sala.','Te sacaron de la sala');return;}
   if(msg.type==='react'){if(Number.isInteger(msg.p)&&Number.isInteger(msg.i))showBubble(msg.p,msg.i);return;}
   if(msg.type==='lobby'){net.lobby=cleanLobby(msg);if(!V)render();if(isOpen('dOnline'))lobbyRender();return;}
   if(msg.type!=='state')return;
@@ -1113,7 +1137,10 @@ function lobbyRender(){
   if(net.role==='host'){
     const total=1+net.guests.length+net.bots.length;
     let rows=seatRow(ME,myName(),'<small>Anfitrión (tú)</small>');
-    net.guests.forEach((g,i)=>rows+=seatRow(COLORS[i],g.name,'<small>Conectado</small>'));
+    net.guests.forEach((g,i)=>{const pid=esc(g.conn.peer),ask=net.kickAsk===g.conn.peer;
+      rows+=seatRow(COLORS[i],g.name,ask
+        ?`<div class="ctl"><small>¿Expulsar a ${esc(g.name)}?${playing()?' La computadora jugará en su lugar.':''}</small><span class="row" style="margin:0;gap:6px"><button class="btn" data-on="kno">No</button><button class="btn danger" data-on="kyes" data-p="${pid}">Sí, expulsar</button></span></div>`
+        :`<small>Conectado</small><button class="btn" data-on="kask" data-p="${pid}" aria-label="Expulsar a ${esc(g.name)}">Expulsar</button>`);});
     net.bots.forEach((b,i)=>rows+=seatRow(COLORS[net.guests.length+i],`Computadora ${i+1}`,
       `<div class="ctl"><div class="seg" role="group" aria-label="Memoria de la computadora ${i+1}">${DIFFS.map(([k,l])=>`<button aria-pressed="${b.diff===k}" data-on="bd" data-k="${i}" data-d="${k}">${l}</button>`).join('')}</div><button class="btn" data-on="br" data-k="${i}" aria-label="Quitar la computadora ${i+1}">Quitar</button></div>`));
     body.innerHTML=`<p style="margin:0;text-align:center">Código de la sala</p><div class="code">${net.ready?esc(net.code):'····'}</div>
@@ -1148,6 +1175,9 @@ $('dOnline').addEventListener('click',e=>{
     case 'leave':leaveRoom();break;
     case 'ba':if(1+net.guests.length+net.bots.length<6){net.bots.push({diff:'normal'});lobbyChanged();}break;
     case 'br':net.bots.splice(k,1);lobbyChanged();break;
+    case 'kask':net.kickAsk=b.dataset.p;lobbyRender();break;
+    case 'kno':net.kickAsk=null;lobbyRender();break;
+    case 'kyes':kick(b.dataset.p);break;
     case 'bd':if(net.bots[k]){net.bots[k].diff=b.dataset.d;lobbyChanged();}break;
     case 'goal':net.goal=+b.dataset.g;lobbyChanged();break;
     case 'secs':net.secs=+b.dataset.s;lobbyChanged();break;
