@@ -14,7 +14,10 @@ instalable, sin compilación.
 | `index.html` | Pantallas, juego en línea, reacciones y ajustes |
 | `engine.js` | Reglas de la partida y la computadora; no depende de la página |
 | `art.js` | Dibujos de los 11 monstruos (SVG propios) |
-| `tools/simular.js` | Simula miles de partidas entre computadoras y revisa las reglas |
+| `tools/simular.js` | Simula miles de partidas entre computadoras y revisa las reglas y las repeticiones |
+| `cuenta.js` | Jugadores, partidas guardadas, ranking y visor de repeticiones (el mismo archivo que en Tercia) |
+| `supabase-config.js` | Dirección y llave pública del proyecto de Supabase (vacío = sin cuentas) |
+| `supabase/esquema.sql` | Tablas, reglas de acceso y ranking en Supabase, para los dos juegos |
 | `manifest.webmanifest`, `sw.js`, `icons/` | Instalación en el celular y juego sin conexión |
 | `vendor/peerjs.min.js` | [PeerJS](https://peerjs.com) 1.5.5 (licencia MIT, en `vendor/peerjs-LICENSE.txt`) para el juego en línea |
 
@@ -44,6 +47,37 @@ Funciona igual que en Tercia. Uno crea la sala y comparte el código de 4 letras
 conectan directo con PeerJS. El anfitrión lleva la partida y manda a cada invitado solo lo que puede
 ver: su carta, lo que se jugó y sus secretos (espiar, duelos, intercambios). Si un invitado deja de
 responder 15 s, la computadora juega por él.
+
+## Jugadores, partidas y repeticiones
+
+Cada partida terminada se guarda con su repetición: la semilla con la que se barajó y la lista de
+jugadas (unos 2 KB). En el menú, **Partidas** muestra las últimas y **Ver repetición** la vuelve a jugar
+paso a paso con todas las cartas a la vista (botones Anterior y Siguiente, barra y reproducción
+automática). Funciona sin internet: las últimas 30 quedan en el celular.
+
+Con Supabase configurado, además:
+
+- **Tu jugador:** se crea solo con un nombre, sin correo ni contraseña (cuenta anónima de Supabase).
+  Queda guardado en el navegador y sirve para Monstruos y Tercia, que están en el mismo sitio.
+  Si se borran los datos del navegador, se pierde.
+- **Partidas en la nube:** las sube el anfitrión (o quien jugó contra la computadora) con el jugador
+  de cada asiento. Los invitados mandan su id al unirse y ven la partida en su lista.
+- **Ranking** por juego: partidas jugadas y ganadas.
+
+Lo que no protege todavía: el anfitrión registra el resultado, así que alguien que modifique la página
+podría inventar victorias. Para evitarlo, una función en el servidor puede repetir la partida con
+`MC.replay` y revisar el ganador antes de guardarla.
+
+### Configurar Supabase (una vez, para los dos juegos)
+
+1. Crea un proyecto en [supabase.com](https://supabase.com) (el plan gratuito alcanza).
+2. En **SQL Editor** pega `supabase/esquema.sql` y ejecútalo.
+3. En **Authentication → Sign In / Providers** activa **Allow anonymous sign-ins**.
+4. En **Project Settings → API** copia la **Project URL** y la llave pública (**anon** o **publishable**)
+   a `supabase-config.js`, en este repositorio y en el de Tercia.
+5. Publica los dos juegos (ya traen `VERSION` nuevo en `sw.js`).
+
+En el plan gratuito el proyecto se pausa tras una semana sin uso; se reactiva desde el panel.
 
 ## Probar en la computadora
 
