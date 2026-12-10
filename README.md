@@ -17,6 +17,7 @@ instalable, sin compilación.
 | `tools/simular.js` | Simula miles de partidas entre computadoras y revisa las reglas y las repeticiones |
 | `cuenta.js` | Jugadores, partidas guardadas, ranking y visor de repeticiones (el mismo archivo que en Tercia) |
 | `supabase-config.js` | Dirección y llave pública del proyecto de Supabase (vacío = sin cuentas) |
+| `voz.js` | Chat de voz en las salas: micrófono abierto con botón para silenciarse y para dejar de oír a otros (el mismo archivo que en Tercia) |
 | `supabase/esquema.sql` | Tablas, reglas de acceso y ranking en Supabase, para los dos juegos |
 | `manifest.webmanifest`, `sw.js`, `icons/` | Instalación en el celular y juego sin conexión |
 | `vendor/peerjs.min.js` | [PeerJS](https://peerjs.com) 1.5.5 (licencia MIT, en `vendor/peerjs-LICENSE.txt`) para el juego en línea |
