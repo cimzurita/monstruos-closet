@@ -1,6 +1,6 @@
 // Monstruos del Clóset: permite jugar sin conexión.
 // Cambia VERSION cada vez que publiques una versión nueva para que los celulares la descarguen.
-const VERSION = 'monstruos-v8';
+const VERSION = 'monstruos-v9';
 const SHELL = [
   './',
   './index.html',
@@ -8,6 +8,7 @@ const SHELL = [
   './engine.js',
   './art.js',
   './cuenta.js',
+  './voz.js',
   './supabase-config.js',
   './icons/icon-192.png',
   './icons/icon-512.png',
