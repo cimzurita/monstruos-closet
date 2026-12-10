@@ -48,6 +48,18 @@ conectan directo con PeerJS. El anfitrión lleva la partida y manda a cada invit
 ver: su carta, lo que se jugó y sus secretos (espiar, duelos, intercambios). Si un invitado deja de
 responder 15 s, la computadora juega por él.
 
+### Respaldo para conectarse (Cloudflare)
+
+Cuando las redes no dejan que los celulares se conecten directo (pasa mucho con datos móviles), la
+partida pasa por un servidor TURN de Cloudflare. El Worker `cloudflare/turn-worker.js` guarda la llave
+y da credenciales que duran 4 horas; su dirección va en `JUEGOS_TURN_URL` de `supabase-config.js`
+(aquí y en Tercia). Sin ella, o si el Worker no responde, se usan los servidores de PeerJS.
+
+1. En Cloudflare: **Realtime → TURN Server → Create**. Guarda el *Turn Token ID* y el *API Token*.
+2. **Workers & Pages → Create → Worker**: pega `cloudflare/turn-worker.js` y publica.
+3. En el Worker, **Settings → Variables and Secrets**: `TURN_KEY_ID` (texto) y `TURN_KEY_API_TOKEN` (secreto).
+4. Copia la dirección del Worker (`https://….workers.dev`) a `JUEGOS_TURN_URL`.
+
 ## Jugadores, partidas y repeticiones
 
 Cada partida terminada se guarda con su repetición: la semilla con la que se barajó y la lista de
@@ -57,12 +69,13 @@ automática). Funciona sin internet: las últimas 30 quedan en el celular.
 
 Con Supabase configurado, además:
 
-- **Tu jugador:** se crea solo con un nombre, sin correo ni contraseña (cuenta anónima de Supabase).
-  Queda guardado en el navegador y sirve para Monstruos y Tercia, que están en el mismo sitio.
-  Si se borran los datos del navegador, se pierde.
-- **Partidas en la nube:** las sube el anfitrión (o quien jugó contra la computadora) con el jugador
-  de cada asiento. Los invitados mandan su id al unirse y ven la partida en su lista.
-- **Ranking** por juego: partidas jugadas y ganadas.
+- **Tu jugador:** nombre y contraseña, sin correo. Con ellos entras desde cualquier celular, en
+  Monstruos y en Tercia. Por dentro el nombre se vuelve un correo interno que nunca recibe mensajes.
+  Los jugadores creados antes (sin contraseña) conservan su nombre y sus partidas al ponerle una.
+- **Partidas en la nube:** al terminar, el anfitrión manda la partida a cada invitado; todos la
+  guardan en su celular y la puede subir cualquiera que tenga jugador. Se guarda una sola vez
+  y cada participante aparta su asiento. Solo la ven (con su repetición) quienes jugaron.
+- **Ranking** por juego: partidas jugadas y ganadas. Lo puede ver cualquiera, aun sin entrar.
 
 Lo que no protege todavía: el anfitrión registra el resultado, así que alguien que modifique la página
 podría inventar victorias. Para evitarlo, una función en el servidor puede repetir la partida con
@@ -71,8 +84,9 @@ podría inventar victorias. Para evitarlo, una función en el servidor puede rep
 ### Configurar Supabase (una vez, para los dos juegos)
 
 1. Crea un proyecto en [supabase.com](https://supabase.com) (el plan gratuito alcanza).
-2. En **SQL Editor** pega `supabase/esquema.sql` y ejecútalo.
-3. En **Authentication → Sign In / Providers** activa **Allow anonymous sign-ins**.
+2. En **SQL Editor** pega `supabase/esquema.sql` y ejecútalo (también para actualizar una instalación anterior).
+3. En **Authentication → Sign In / Providers** activa **Allow anonymous sign-ins** y, en **Email**,
+   desactiva **Confirm email** (las cuentas usan nombre y contraseña, no un correo real).
 4. En **Project Settings → API** copia la **Project URL** y la llave pública (**anon** o **publishable**)
    a `supabase-config.js`, en este repositorio y en el de Tercia.
 5. Publica los dos juegos (ya traen `VERSION` nuevo en `sw.js`).

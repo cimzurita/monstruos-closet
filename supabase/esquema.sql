@@ -1,8 +1,10 @@
 -- Jugadores, partidas y ranking de Monstruos del Clóset y Tercia.
 -- Un solo proyecto de Supabase sirve a los dos juegos. Se ejecuta completo en SQL Editor;
--- se puede volver a ejecutar sin perder datos.
+-- se puede volver a ejecutar sin perder datos (también actualiza una instalación anterior).
+-- En Authentication → Sign In / Providers: «Allow anonymous sign-ins» activado y, en Email,
+-- «Confirm email» desactivado (las cuentas usan nombre y contraseña, no un correo real).
 
--- Jugadores: uno por cuenta (anónima o, más adelante, con correo o Google).
+-- Jugadores: uno por cuenta.
 create table if not exists public.jugadores (
   id uuid primary key references auth.users(id) on delete cascade,
   nombre text not null check (nombre = btrim(nombre) and char_length(nombre) between 2 and 16 and nombre !~ '[<>]'),
@@ -10,8 +12,8 @@ create table if not exists public.jugadores (
 );
 create unique index if not exists jugadores_nombre_unico on public.jugadores (lower(nombre));
 
--- Partidas terminadas. Solo las registra el anfitrión (o quien jugó contra la computadora);
--- cada asiento lleva el id del jugador si tenía cuenta. «repeticion» guarda lo necesario
+-- Partidas terminadas. Todos los que jugaron guardan una copia y la sube el primero que tenga
+-- cuenta; los demás apartan su asiento con reclamar_asiento. «repeticion» guarda lo necesario
 -- para volver a jugarla paso a paso: el reparto (o la semilla) y la lista de jugadas.
 create table if not exists public.partidas (
   id uuid primary key default gen_random_uuid(),
@@ -27,9 +29,11 @@ create table if not exists public.partidas (
   ganador_usuario uuid references public.jugadores(id) on delete set null,
   turnos integer not null check (turnos >= 0),
   duracion_s integer check (duracion_s >= 0),
-  repeticion jsonb not null,
-  unique (registro, clave)
+  repeticion jsonb not null
 );
+-- una partida se guarda una sola vez, la suba quien la suba (antes era una por quien registraba)
+alter table public.partidas drop constraint if exists partidas_registro_clave_key;
+create unique index if not exists partidas_juego_clave on public.partidas (juego, clave);
 create index if not exists partidas_jugadores on public.partidas using gin (jugadores jsonb_path_ops);
 create index if not exists partidas_juego_fecha on public.partidas (juego, jugada desc);
 
@@ -55,9 +59,9 @@ begin
   if (select count(e->>'usuario') - count(distinct e->>'usuario') from jsonb_array_elements(new.jugadores) e) > 0 then
     raise exception 'Un jugador aparece en dos asientos';
   end if;
-  -- quien registra siempre es el asiento 0
-  if new.jugadores->0->>'usuario' is distinct from new.registro::text then
-    raise exception 'El asiento 0 debe ser quien registra la partida';
+  -- quien la sube tiene que haber jugado
+  if not exists (select 1 from jsonb_array_elements(new.jugadores) e where e->>'usuario' = new.registro::text and e->>'tipo' is distinct from 'compu') then
+    raise exception 'Solo quien jugó la partida la puede guardar';
   end if;
   -- se quitan los ids que no son jugadores
   select jsonb_agg(case when e->>'usuario' is not null and not exists (select 1 from jugadores j where j.id::text = e->>'usuario')
@@ -73,7 +77,7 @@ drop trigger if exists partidas_validar on public.partidas;
 create trigger partidas_validar before insert on public.partidas
   for each row execute function public.partidas_validar();
 
--- Reglas: cualquier jugador con sesión lee; cada quien crea y cambia solo lo suyo.
+-- Reglas: cada quien ve su jugador y los demás; las partidas, solo quienes jugaron.
 alter table public.jugadores enable row level security;
 alter table public.partidas enable row level security;
 
@@ -85,39 +89,75 @@ create policy "jugadores: crear el propio" on public.jugadores for insert to aut
 create policy "jugadores: cambiar el propio" on public.jugadores for update to authenticated using (id = auth.uid()) with check (id = auth.uid());
 
 drop policy if exists "partidas: leer" on public.partidas;
+drop policy if exists "partidas: leer las mías" on public.partidas;
 drop policy if exists "partidas: registrar" on public.partidas;
 drop policy if exists "partidas: borrar las propias" on public.partidas;
-create policy "partidas: leer" on public.partidas for select to authenticated using (true);
+create policy "partidas: leer las mías" on public.partidas for select to authenticated
+  using (registro = auth.uid() or jugadores @> jsonb_build_array(jsonb_build_object('usuario', auth.uid()::text)));
 create policy "partidas: registrar" on public.partidas for insert to authenticated with check (registro = auth.uid());
 create policy "partidas: borrar las propias" on public.partidas for delete to authenticated using (registro = auth.uid());
 
 -- permisos explícitos: funcionan aunque el proyecto no dé acceso automático a las tablas nuevas
 revoke all on public.jugadores, public.partidas from anon, authenticated;
-grant usage on schema public to authenticated;
+grant usage on schema public to anon, authenticated;
 grant select, insert on public.jugadores to authenticated;
 -- del jugador solo se cambia el nombre, nunca el id
 grant update (nombre) on public.jugadores to authenticated;
 -- las partidas no se modifican: se registran, se leen y quien las registró las puede borrar
 grant select, insert, delete on public.partidas to authenticated;
 
--- Ranking por juego: partidas jugadas y ganadas por cada jugador con cuenta.
-create or replace view public.ranking with (security_invoker = true) as
-select p.juego,
-       j.id as jugador,
-       j.nombre,
-       count(*) filter (where p.ganador_usuario = j.id) as victorias,
-       count(*) as partidas,
-       count(*) filter (where p.en_linea) as en_linea,
-       count(*) filter (where p.en_linea and p.ganador_usuario = j.id) as victorias_en_linea,
-       max(p.jugada) as ultima
-  from public.partidas p
-  join public.jugadores j on p.jugadores @> jsonb_build_array(jsonb_build_object('usuario', j.id::text))
- group by p.juego, j.id, j.nombre;
+-- Quien jugó una partida que ya subió otro aparta su asiento (si estaba libre y no era la computadora).
+create or replace function public.reclamar_asiento(p_juego text, p_clave text, p_asiento int)
+returns boolean language plpgsql security definer set search_path = public as $$
+declare
+  p public.partidas;
+  yo text := auth.uid()::text;
+begin
+  if yo is null or not exists (select 1 from jugadores where id = auth.uid()) then return false; end if;
+  select * into p from partidas where juego = p_juego and clave = p_clave for update;
+  if not found then return false; end if;
+  if p.jugadores @> jsonb_build_array(jsonb_build_object('usuario', yo)) then return true; end if;
+  if p_asiento < 0 or p_asiento >= jsonb_array_length(p.jugadores)
+     or p.jugadores->p_asiento->>'usuario' is not null
+     or p.jugadores->p_asiento->>'tipo' = 'compu' then return false; end if;
+  update partidas
+     set jugadores = jsonb_set(jugadores, array[p_asiento::text, 'usuario'], to_jsonb(yo)),
+         ganador_usuario = case when ganador = p_asiento then auth.uid() else ganador_usuario end
+   where id = p.id;
+  return true;
+end $$;
+revoke execute on function public.reclamar_asiento(text, text, int) from public, anon;
+grant execute on function public.reclamar_asiento(text, text, int) to authenticated;
 
-revoke all on public.ranking from anon;
-grant select on public.ranking to authenticated;
+-- Ranking por juego, público: partidas jugadas y ganadas por cada jugador.
+drop view if exists public.ranking;
+create or replace function public.ranking(p_juego text)
+returns table (jugador uuid, nombre text, victorias bigint, partidas bigint, victorias_en_linea bigint, ultima timestamptz)
+language sql stable security definer set search_path = public as $$
+  select j.id, j.nombre,
+         count(*) filter (where p.ganador_usuario = j.id),
+         count(*),
+         count(*) filter (where p.en_linea and p.ganador_usuario = j.id),
+         max(p.jugada)
+    from partidas p
+    join jugadores j on p.jugadores @> jsonb_build_array(jsonb_build_object('usuario', j.id::text))
+   where p.juego = p_juego
+   group by j.id, j.nombre
+   order by 3 desc, 4 asc, 2
+   limit 100;
+$$;
+revoke execute on function public.ranking(text) from public;
+grant execute on function public.ranking(text) to anon, authenticated;
 
--- Partidas en las que jugué (también las que registró otro anfitrión), sin la repetición.
+-- Para crear cuenta: ¿el nombre está libre? (sin distinguir mayúsculas)
+create or replace function public.nombre_disponible(p_nombre text)
+returns boolean language sql stable security definer set search_path = public as $$
+  select not exists (select 1 from jugadores where lower(nombre) = lower(btrim(p_nombre)));
+$$;
+revoke execute on function public.nombre_disponible(text) from public;
+grant execute on function public.nombre_disponible(text) to anon, authenticated;
+
+-- Partidas en las que jugué, sin la repetición.
 create or replace function public.mis_partidas(p_juego text, p_limite int default 50)
 returns table (id uuid, juego text, clave text, registro uuid, jugada timestamptz, en_linea boolean, modo text,
                jugadores jsonb, ganador smallint, turnos int, duracion_s int)

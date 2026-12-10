@@ -6,3 +6,6 @@ window.JUEGOS_SUPABASE = {
   url: 'https://vbjqlwvkujfatovklwxi.supabase.co',
   key: 'sb_publishable_e1eDJ07YwHFtVO5hLUIc4w_W-ZbUqzI'
 };
+// Worker de Cloudflare (cloudflare/turn-worker.js) que da los servidores de respaldo para jugar en línea.
+// Vacío = los de PeerJS.
+window.JUEGOS_TURN_URL = '';
