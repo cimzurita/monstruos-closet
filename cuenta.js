@@ -9,8 +9,10 @@ const ON = !!(CFG.url && CFG.key);
 const BASE = ON ? String(CFG.url).replace(/\/+$/, '') : '';
 const SES = 'juegos-sesion';            // compartida por los dos juegos (mismo sitio en GitHub Pages)
 const MAX_LOCAL = 30;
+// cada nombre se vuelve un correo interno (nunca se manda nada a esa dirección)
+const DOMINIO = 'jugadores.cimzurita.github.io';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-let J = null;                            // opciones del juego: {juego, titulo, verRepeticion, alCambiar, boton}
+let J = null;                            // opciones del juego: {juego, verRepeticion, alCambiar, boton, nombre, modo}
 let ses = leer(SES);
 let refreshing = null;
 
@@ -22,75 +24,139 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 /* ---------- red ---------- */
 function mensaje(status, data) {
   const code = data && (data.error_code || data.code);
+  const txt = String(data && (data.msg || data.message || data.error_description) || '');
   if (code === '23505') return 'Ese nombre ya lo usa otra persona. Prueba con otro.';
-  if (code === 'anonymous_provider_disabled' || /anonymous/i.test(String(data && (data.msg || data.message) || '')))
-    return 'Falta activar los inicios de sesión anónimos en Supabase (Authentication → Sign In / Providers).';
+  if (code === 'user_already_exists' || code === 'email_exists' || /already registered/i.test(txt)) return 'Ese nombre ya tiene cuenta. Si es tuyo, usa «Entrar».';
+  if (code === 'invalid_credentials' || /invalid login/i.test(txt)) return 'El nombre o la contraseña no coinciden.';
+  if (code === 'weak_password' || /password/i.test(txt) && /least|short|weak/i.test(txt)) return 'La contraseña es muy corta: usa al menos 6 letras o números.';
+  if (code === 'email_not_confirmed') return 'Falta desactivar «Confirm email» en Supabase (Authentication → Sign In / Providers → Email).';
+  if (code === 'anonymous_provider_disabled') return 'Falta activar los inicios de sesión anónimos en Supabase.';
   if (status === 429) return 'Demasiados intentos. Espera un momento y vuelve a probar.';
-  if (status === 401 || status === 403) return 'La sesión ya no es válida.';
-  const t = data && (data.message || data.msg || data.error_description || data.error);
-  return t ? String(t).slice(0, 160) : `Error ${status} del servidor.`;
+  if (status === 401 || status === 403) return 'La sesión ya no es válida. Vuelve a entrar.';
+  return txt ? txt.slice(0, 160) : `Error ${status} del servidor.`;
 }
 async function pedir(path, o = {}) {
   if (!ON) throw new Error('Las cuentas no están configuradas.');
   const h = { apikey: CFG.key, 'Content-Type': 'application/json' };
-  if (o.auth !== false) h.Authorization = 'Bearer ' + await token();
+  if (o.auth !== false && (o.auth === true || ses)) h.Authorization = 'Bearer ' + await token();
   if (o.prefer) h.Prefer = o.prefer;
   let r;
   try { r = await fetch(BASE + path, { method: o.method || 'GET', headers: h, body: o.body === undefined ? undefined : JSON.stringify(o.body) }); }
   catch (e) { throw new Error('Sin conexión con el servidor.'); }
   const txt = await r.text();
   let data = null; try { data = txt ? JSON.parse(txt) : null; } catch (e) {}
-  if (!r.ok) { const e = new Error(mensaje(r.status, data)); e.status = r.status; e.code = data && (data.code || data.error_code); throw e; }
+  if (!r.ok) { const e = new Error(mensaje(r.status, data)); e.status = r.status; e.code = data && (data.error_code || data.code); throw e; }
   return data;
 }
-function guardarSesion(d, nombre) {
+function guardarSesion(d, extra) {
   if (!d || !d.access_token) throw new Error('El servidor no devolvió la sesión.');
-  ses = { access_token: d.access_token, refresh_token: d.refresh_token, expires_at: d.expires_at || Math.floor(Date.now() / 1000) + (d.expires_in || 3600),
-    id: d.user && d.user.id || (ses && ses.id), nombre: nombre !== undefined ? nombre : ses && ses.nombre || null };
+  const u = d.user || {};
+  ses = Object.assign({}, ses && ses.id === u.id ? ses : {}, {
+    access_token: d.access_token, refresh_token: d.refresh_token, expires_at: d.expires_at || Math.floor(Date.now() / 1000) + (d.expires_in || 3600),
+    id: u.id || (ses && ses.id), anonimo: u.is_anonymous !== undefined ? !!u.is_anonymous : ses ? ses.anonimo : true
+  }, extra || {});
   escribir(SES, ses);
 }
 async function token() {
   const otro = leer(SES);                 // el otro juego pudo renovarla
   if (otro && ses && otro.id === ses.id && otro.expires_at > ses.expires_at) ses = otro;
-  if (!ses) throw new Error('Primero crea tu jugador.');
+  if (!ses) throw new Error('Primero entra con tu jugador.');
   if (Date.now() / 1000 < ses.expires_at - 60) return ses.access_token;
   if (!refreshing) refreshing = pedir('/auth/v1/token?grant_type=refresh_token', { method: 'POST', auth: false, body: { refresh_token: ses.refresh_token } })
     .then(d => { guardarSesion(d); return ses.access_token; })
+    .catch(e => { if (e.status === 400 || e.status === 401) { ses = null; escribir(SES, null); avisar(); } throw e; })
     .finally(() => { refreshing = null; });
   return refreshing;
 }
 
-/* ---------- cuenta ---------- */
-function cuenta() { return ses && ses.id && ses.nombre ? { id: ses.id, nombre: ses.nombre } : null; }
+/* ---------- cuenta: nombre y contraseña ---------- */
+function limpiarNombre(n) {
+  n = String(n || '').trim().replace(/\s+/g, ' ');
+  if (n.length < 2 || n.length > 16 || /[<>]/.test(n)) throw new Error('El nombre debe tener de 2 a 16 letras.');
+  return n;
+}
+async function correoDe(nombre) {
+  const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(nombre.toLowerCase()));
+  return 'j' + [...new Uint8Array(b)].slice(0, 16).map(x => x.toString(16).padStart(2, '0')).join('') + '@' + DOMINIO;
+}
+function revisarClave(c) { if (String(c || '').length < 6) throw new Error('La contraseña debe tener al menos 6 letras o números.'); return String(c); }
+function cuenta() { return ses && ses.id && ses.nombre ? { id: ses.id, nombre: ses.nombre, conClave: !ses.anonimo } : null; }
 function avisar() { pintarBoton(); if (J && J.alCambiar) J.alCambiar(cuenta()); }
-async function registrar(nombre) {
-  nombre = String(nombre || '').trim().replace(/\s+/g, ' ');
-  if (nombre.length < 2 || nombre.length > 16 || /[<>]/.test(nombre)) throw new Error('El nombre debe tener de 2 a 16 letras.');
-  if (!ses) guardarSesion(await pedir('/auth/v1/signup', { method: 'POST', auth: false, body: { data: {} } }), null);
-  if (ses.nombre) {
-    await pedir('/rest/v1/jugadores?id=eq.' + ses.id, { method: 'PATCH', body: { nombre }, prefer: 'return=minimal' });
-  } else {
-    try { await pedir('/rest/v1/jugadores', { method: 'POST', body: { id: ses.id, nombre }, prefer: 'return=minimal' }); }
-    catch (e) {
-      if (e.code !== '23505') throw e;
-      // la fila ya existía (se creó en otro intento) o el nombre es de otra persona
-      const mia = await pedir('/rest/v1/jugadores?select=nombre&id=eq.' + ses.id);
-      if (!mia || !mia.length) throw e;
-      await pedir('/rest/v1/jugadores?id=eq.' + ses.id, { method: 'PATCH', body: { nombre }, prefer: 'return=minimal' });
-    }
-  }
+async function nombreDisponible(nombre) { return await pedir('/rest/v1/rpc/nombre_disponible', { method: 'POST', auth: false, body: { p_nombre: nombre } }); }
+async function cargarNombre() {
+  const r = await pedir('/rest/v1/jugadores?select=nombre&id=eq.' + ses.id);
+  ses.nombre = r && r[0] ? r[0].nombre : null; escribir(SES, ses);
+}
+// las partidas de este celular que eran del jugador anterior pasan al nuevo
+function pasarPartidas(viejo) {
+  if (!viejo) return;
+  const a = locales();
+  a.forEach(x => { if (!x.subida) { const j = x.datos.jugadores[x.asiento || 0]; if (j && j.usuario === viejo) j.usuario = null; } });
+  guardarLocales(a);
+}
+async function crearCuenta(nombre, clave) {
+  nombre = limpiarNombre(nombre); clave = revisarClave(clave);
+  const correo = await correoDe(nombre);
+  if (ses && ses.anonimo && ses.nombre && ses.nombre.toLowerCase() === nombre.toLowerCase()) return protegerCuenta(clave);
+  if (await nombreDisponible(nombre) === false) throw new Error('Ese nombre ya tiene jugador. Si es tuyo, usa «Entrar».');
+  const viejo = ses && ses.id;
+  const d = await pedir('/auth/v1/signup', { method: 'POST', auth: false, body: { email: correo, password: clave, data: { nombre } } });
+  if (!d || !d.access_token) throw new Error('Falta desactivar «Confirm email» en Supabase (Authentication → Sign In / Providers → Email).');
+  ses = null; guardarSesion(d, { nombre: null });
+  try { await pedir('/rest/v1/jugadores', { method: 'POST', body: { id: ses.id, nombre }, prefer: 'return=minimal' }); }
+  catch (e) { if (e.code !== '23505') throw e; await cargarNombre(); if (!ses.nombre) throw e; }
   ses.nombre = nombre; escribir(SES, ses);
-  avisar();
-  subirPendientes();
+  pasarPartidas(viejo); avisar(); subirPendientes();
   return cuenta();
 }
-// si la sesión existe pero el nombre no se guardó aquí (otro juego lo creó), se consulta
+// un jugador anónimo (de antes) se queda con su nombre, su id y sus partidas, y gana contraseña
+async function protegerCuenta(clave) {
+  clave = revisarClave(clave);
+  if (!ses || !ses.nombre) throw new Error('Primero crea tu jugador.');
+  // primero el correo interno y luego la contraseña: Supabase no acepta contraseña en un anónimo sin correo
+  const d = await pedir('/auth/v1/user', { method: 'PUT', body: { email: await correoDe(ses.nombre) } });
+  if (d && !d.email) throw new Error('Falta desactivar «Confirm email» en Supabase (Authentication → Sign In / Providers → Email).');
+  await pedir('/auth/v1/user', { method: 'PUT', body: { password: clave } });
+  ses.anonimo = false; escribir(SES, ses);
+  try { guardarSesion(await pedir('/auth/v1/token?grant_type=refresh_token', { method: 'POST', auth: false, body: { refresh_token: ses.refresh_token } })); } catch (e) {}
+  avisar();
+  return cuenta();
+}
+async function entrar(nombre, clave) {
+  nombre = limpiarNombre(nombre);
+  if (!clave) throw new Error('Escribe tu contraseña.');
+  const viejo = ses && ses.id;
+  const d = await pedir('/auth/v1/token?grant_type=password', { method: 'POST', auth: false, body: { email: await correoDe(nombre), password: String(clave) } });
+  ses = null; guardarSesion(d, { nombre: null });
+  await cargarNombre();
+  if (!ses.nombre) { ses.nombre = nombre; await pedir('/rest/v1/jugadores', { method: 'POST', body: { id: ses.id, nombre }, prefer: 'return=minimal' }).catch(() => {}); escribir(SES, ses); }
+  if (viejo !== ses.id) pasarPartidas(viejo);
+  avisar(); subirPendientes();
+  return cuenta();
+}
+async function salir() {
+  try { if (ses) await pedir('/auth/v1/logout', { method: 'POST' }); } catch (e) {}
+  ses = null; escribir(SES, null); avisar();
+}
+async function cambiarNombre(nombre) {
+  nombre = limpiarNombre(nombre);
+  await pedir('/rest/v1/jugadores?id=eq.' + ses.id, { method: 'PATCH', body: { nombre }, prefer: 'return=minimal' });
+  ses.nombre = nombre; escribir(SES, ses); avisar();
+}
+// al abrir: confirma la sesión, el nombre y si ya tiene contraseña
 async function revisarCuenta() {
-  if (!ON || !ses || ses.nombre) return;
-  try { const r = await pedir('/rest/v1/jugadores?select=nombre&id=eq.' + ses.id); if (r && r[0]) { ses.nombre = r[0].nombre; escribir(SES, ses); avisar(); } } catch (e) {}
+  if (!ON || !ses) return;
+  try {
+    const u = await pedir('/auth/v1/user');
+    ses.anonimo = !!u.is_anonymous;
+    if (!ses.nombre) await cargarNombre();
+    escribir(SES, ses); avisar();
+  } catch (e) {}
 }
 
 /* ---------- partidas ---------- */
+// cada partida local: {subida, id, asiento (el mío), datos}. Todos los que jugaron la guardan
+// (el anfitrión la manda a sus invitados) y la sube el primero que tenga cuenta.
 const claveLocal = () => J.juego + '-partidas';
 function locales() { const a = leer(claveLocal()); return Array.isArray(a) ? a : []; }
 function guardarLocales(a) {
@@ -99,10 +165,12 @@ function guardarLocales(a) {
   try { localStorage.setItem(claveLocal(), JSON.stringify(a)); }
   catch (e) { a.splice(0, Math.ceil(a.length / 3)); try { localStorage.setItem(claveLocal(), JSON.stringify(a)); } catch (e2) {} }
 }
-function guardar(p) {
+function guardar(p, asiento) {
+  if (!p || typeof p.clave !== 'string' || !Array.isArray(p.jugadores) || !p.repeticion || typeof p.repeticion !== 'object') return;
+  asiento = Number.isInteger(asiento) && asiento >= 0 && asiento < p.jugadores.length ? asiento : 0;
   const a = locales();
   if (a.some(x => x.datos.clave === p.clave)) return;
-  a.push({ subida: false, id: null, datos: p });
+  a.push({ subida: false, id: null, asiento, datos: p });
   guardarLocales(a);
   subirPendientes();
 }
@@ -115,29 +183,36 @@ async function subirPendientes() {
     for (;;) {
       const a = locales(), x = a.find(x => !x.subida);
       if (!x) break;
-      const d = JSON.parse(JSON.stringify(x.datos));
-      // las partidas de este celular hechas antes de crear el jugador también son tuyas
-      if (!d.jugadores[0].usuario) d.jugadores[0].usuario = c.id;
-      if (d.jugadores[0].usuario !== c.id) { x.subida = true; x.ajena = true; guardarLocales(a); continue; }
+      const k = x.asiento || 0, d = JSON.parse(JSON.stringify(x.datos));
+      const mio = d.jugadores[k];
+      if (!mio || (mio.usuario && mio.usuario !== c.id) || mio.tipo === 'compu') { x.subida = true; x.ajena = true; guardarLocales(a); continue; }
+      mio.usuario = c.id;
       const vistos = new Set();
       d.jugadores.forEach(j => { if (j.usuario && vistos.has(j.usuario)) j.usuario = null; else if (j.usuario) vistos.add(j.usuario); });
-      let id = null;
+      let id = null, ok = true;
       try { const r = await pedir('/rest/v1/partidas?select=id', { method: 'POST', body: Object.assign({ juego: J.juego }, d), prefer: 'return=representation' }); id = r && r[0] && r[0].id; }
-      catch (e) { if (e.status !== 409 && e.code !== '23505') { if (e.status >= 400 && e.status < 500 && e.status !== 401 && e.status !== 429) { x.subida = true; x.error = e.message; guardarLocales(a); continue; } break; } }
+      catch (e) {
+        if (e.status === 409 || e.code === '23505') {
+          // ya la subió otro de la mesa: solo se aparta mi asiento
+          try { await pedir('/rest/v1/rpc/reclamar_asiento', { method: 'POST', body: { p_juego: J.juego, p_clave: d.clave, p_asiento: k } }); } catch (e2) { ok = false; }
+        } else if (e.status >= 400 && e.status < 500 && e.status !== 401 && e.status !== 429) { x.subida = true; x.error = e.message; guardarLocales(a); continue; }
+        else ok = false;
+      }
+      if (!ok) break;
       const b = locales(), y = b.find(y => y.datos.clave === x.datos.clave);
       if (y) { y.subida = true; y.id = id; guardarLocales(b); }
     }
   } finally { subiendo = false; }
 }
 async function misPartidas() {
-  const c = cuenta(), loc = locales().slice().reverse().map(x => Object.assign({ origen: 'local', subida: x.subida }, x.datos));
+  const c = cuenta(), loc = locales().slice().reverse().map(x => Object.assign({ origen: 'local', subida: x.subida, asiento: x.asiento || 0 }, x.datos));
   let rem = [], err = '';
   if (ON && c) {
     try { rem = await pedir('/rest/v1/rpc/mis_partidas', { method: 'POST', body: { p_juego: J.juego, p_limite: 60 } }) || []; }
     catch (e) { err = e.message; }
   }
   const vistas = new Set(loc.map(p => p.clave));
-  const todas = loc.concat(rem.filter(r => !(r.registro === c.id && vistas.has(r.clave))).map(r => Object.assign({ origen: 'nube' }, r)));
+  const todas = loc.concat(rem.filter(r => !vistas.has(r.clave)).map(r => Object.assign({ origen: 'nube' }, r)));
   todas.sort((a, b) => String(b.jugada).localeCompare(String(a.jugada)));
   return { lista: todas.slice(0, 60), err };
 }
@@ -146,11 +221,11 @@ async function repeticionDe(p) {
   const r = await pedir('/rest/v1/partidas?select=repeticion&id=eq.' + p.id);
   return r && r[0] && r[0].repeticion;
 }
-// asiento propio en una partida: el del usuario; sin cuenta, las locales son del asiento 0
+// mi asiento: el de mi usuario; en las de este celular, el que se guardó
 function miAsiento(p) {
   const c = cuenta();
   if (c) { const k = p.jugadores.findIndex(j => j.usuario === c.id); if (k >= 0) return k; }
-  return p.origen === 'local' ? 0 : -1;
+  return p.origen === 'local' ? p.asiento || 0 : -1;
 }
 
 /* ---------- ventanas ---------- */
@@ -166,6 +241,7 @@ const CSS = `
 .jtab th,.jtab td{padding:7px 6px;text-align:left;border-bottom:1px solid #ffffff1a}
 .jtab td.n,.jtab th.n{text-align:right;font-variant-numeric:tabular-nums}
 .jtab tr.yo td{color:var(--acc);font-weight:800}
+.jlink{background:none;border:0;color:var(--acc);font:inherit;font-weight:800;text-decoration:underline;padding:0;cursor:pointer}
 .jvisor{position:fixed;left:0;right:0;bottom:0;z-index:15;background:#000c;backdrop-filter:blur(6px);border-top:1px solid #ffffff26;padding:8px max(10px,2vw) calc(8px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:6px}
 .jvisor[hidden]{display:none}
 .jvisor .cap{font-size:14px;line-height:1.3;color:var(--ink);min-height:2.6em;text-align:center;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
@@ -180,7 +256,7 @@ function montar() {
   const st = document.createElement('style'); st.textContent = CSS; document.head.append(st);
   const div = document.createElement('div');
   div.innerHTML = `
-<dialog id="jCuenta"><h2>Tu jugador</h2><div id="jCuentaBody"></div><p class="err" id="jCuentaErr" role="alert"></p><div class="row" id="jCuentaRow"></div></dialog>
+<dialog id="jCuenta"><h2 id="jCuentaT">Tu jugador</h2><div id="jCuentaBody"></div><p class="err" id="jCuentaErr" role="alert"></p><div class="row" id="jCuentaRow"></div></dialog>
 <dialog id="jPartidas"><h2>Mis partidas</h2><p class="hint" id="jPartidasNota" style="text-align:left;margin:0 0 8px"></p><ul class="jlist" id="jPartidasList"></ul><p class="err" id="jPartidasErr" role="alert"></p><div class="row"><button class="btn pri" data-jx="cerrar">Cerrar</button></div></dialog>
 <dialog id="jRanking"><h2>Ranking</h2><div id="jRankingBody"></div><p class="err" id="jRankingErr" role="alert"></p><div class="row"><button class="btn pri" data-jx="cerrar">Cerrar</button></div></dialog>
 <div class="jvisor" id="jVisor" hidden role="region" aria-label="Repetición">
@@ -210,38 +286,68 @@ function montar() {
     if (e.key === 'ArrowRight') { e.preventDefault(); ir(visor.k + 1); }
     else if (e.key === 'ArrowLeft') { e.preventDefault(); ir(visor.k - 1); }
   });
-  $('jCuenta').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'jNombre') { e.preventDefault(); const b = $('jCuenta').querySelector('[data-ja=registrar]'); if (b) b.click(); } });
+  $('jCuenta').addEventListener('keydown', e => {
+    if (e.key !== 'Enter' || !/jNombre|jClave/.test(e.target.id)) return;
+    e.preventDefault(); const b = $('jCuentaRow').querySelector('.btn.pri[data-ja]'); if (b) b.click();
+  });
 }
 function pintarBoton() {
   const b = J && J.boton && $(J.boton);
   if (!b) return;
   const c = cuenta();
-  b.textContent = c ? `👤 ${c.nombre}` : '👤 Crear mi jugador';
+  b.textContent = c ? `👤 ${c.nombre}` : '👤 Entrar o crear jugador';
 }
+let modoCuenta = 'entrar';
+const campoNombre = v => `<div><b>Nombre</b><input class="txt" id="jNombre" maxlength="16" autocomplete="username" autocapitalize="words" placeholder="Tu nombre en el juego" value="${esc(v || '')}"></div>`;
+const campoClave = (nueva) => `<div><b>Contraseña</b><input class="txt" id="jClave" type="password" minlength="6" autocomplete="${nueva ? 'new-password' : 'current-password'}" placeholder="${nueva ? 'Al menos 6 letras o números' : 'Tu contraseña'}"></div>`;
 function pintarCuenta() {
   const c = cuenta(), body = $('jCuentaBody'), row = $('jCuentaRow');
   $('jCuentaErr').textContent = '';
   if (!ON) {
+    $('jCuentaT').textContent = 'Tu jugador';
     body.innerHTML = `<p>Las cuentas todavía no están configuradas en este juego.</p><p class="hint" style="text-align:left">Tus partidas se guardan en este celular y puedes ver sus repeticiones desde «Partidas».</p>`;
     row.innerHTML = `<button class="btn pri" data-jx="cerrar">Cerrar</button>`;
     return;
   }
-  const pend = locales().filter(x => !x.subida).length;
-  body.innerHTML = `<div class="opts">
-    <div><b>${c ? 'Tu nombre' : 'Elige tu nombre'}</b><input class="txt" id="jNombre" maxlength="16" autocomplete="nickname" placeholder="Así te verán en el ranking" value="${esc(c ? c.nombre : (J.nombre && J.nombre()) || '')}"></div>
-    <small class="hint" style="text-align:left">${c
-      ? `Tu jugador sirve para Monstruos del Clóset y Tercia en este celular.${pend ? ` Hay ${pend} ${pend === 1 ? 'partida' : 'partidas'} por subir.` : ''}`
-      : 'No pide correo ni contraseña: tu jugador queda guardado en este celular y sirve para Monstruos del Clóset y Tercia. Si borras los datos del navegador, se pierde.'}</small>
-  </div>`;
-  row.innerHTML = `<button class="btn" data-jx="cerrar">Cerrar</button><button class="btn pri" data-ja="registrar">${c ? 'Guardar nombre' : 'Crear jugador'}</button>`;
+  const pend = locales().filter(x => !x.subida).length, nota = pend ? ` Hay ${pend} ${pend === 1 ? 'partida' : 'partidas'} por subir.` : '';
+  if (c && c.conClave && modoCuenta !== 'entrar-otra') {
+    $('jCuentaT').textContent = c.nombre;
+    body.innerHTML = `<p style="margin-top:0">Entraste como <b>${esc(c.nombre)}</b>. Con tu nombre y contraseña entras desde cualquier celular, en Monstruos del Clóset y en Tercia.${nota}</p>`;
+    row.innerHTML = `<button class="btn" data-ja="salir">Cerrar sesión</button><button class="btn pri" data-jx="cerrar">Listo</button>`;
+    return;
+  }
+  if (c && !c.conClave && modoCuenta !== 'entrar-otra') {
+    // jugador creado antes, sin contraseña
+    $('jCuentaT').textContent = c.nombre;
+    body.innerHTML = `<div class="opts"><p style="margin:0">Tu jugador <b>${esc(c.nombre)}</b> solo existe en este celular. Ponle una contraseña para no perderlo y entrar desde otros.</p>${campoClave(true)}</div>
+      <p class="hint" style="text-align:left;margin:8px 0 0">¿Ya tienes otro jugador con contraseña? <button class="jlink" data-ja="modo" data-m="entrar-otra">Entra con él</button>.</p>`;
+    row.innerHTML = `<button class="btn" data-jx="cerrar">Ahora no</button><button class="btn pri" data-ja="proteger">Guardar contraseña</button>`;
+    return;
+  }
+  const crear = modoCuenta === 'crear';
+  $('jCuentaT').textContent = crear ? 'Crear jugador' : 'Entrar';
+  body.innerHTML = `<div class="opts">${campoNombre(crear ? (J.nombre && J.nombre()) || '' : '')}${campoClave(crear)}</div>
+    <p class="hint" style="text-align:left;margin:8px 0 0">${crear
+      ? '¿Ya tienes jugador? <button class="jlink" data-ja="modo" data-m="entrar">Entra</button>.'
+      : '¿Primera vez? <button class="jlink" data-ja="modo" data-m="crear">Crea tu jugador</button>. Sirve para Monstruos del Clóset y Tercia.'}</p>`;
+  row.innerHTML = `<button class="btn" data-jx="cerrar">Cerrar</button><button class="btn pri" data-ja="${crear ? 'crear' : 'entrar'}">${crear ? 'Crear jugador' : 'Entrar'}</button>`;
 }
 async function accion(a) {
-  if (a.dataset.ja === 'registrar') {
+  const q = a.dataset.ja;
+  if (q === 'modo') { modoCuenta = a.dataset.m; pintarCuenta(); const f = $('jNombre') || $('jClave'); if (f) f.focus(); return; }
+  if (['crear', 'entrar', 'proteger', 'salir'].includes(q)) {
     a.disabled = true; $('jCuentaErr').textContent = '';
-    try { await registrar($('jNombre').value); pintarCuenta(); $('jCuentaErr').textContent = ''; $('jCuenta').close(); }
-    catch (e) { $('jCuentaErr').textContent = e.message; }
+    try {
+      const n = $('jNombre') && $('jNombre').value, k = $('jClave') && $('jClave').value;
+      if (q === 'crear') await crearCuenta(n, k);
+      else if (q === 'entrar') await entrar(n, k);
+      else if (q === 'proteger') await protegerCuenta(k);
+      else { await salir(); modoCuenta = 'entrar'; pintarCuenta(); return; }
+      modoCuenta = 'entrar';
+      $('jCuenta').close();
+    } catch (e) { $('jCuentaErr').textContent = e.message; }
     finally { a.disabled = false; }
-  } else if (a.dataset.ja === 'ver') {
+  } else if (q === 'ver') {
     const p = listaActual[+a.dataset.k];
     if (!p) return;
     a.disabled = true;
@@ -252,7 +358,7 @@ async function accion(a) {
       J.verRepeticion(rep, { asiento: Math.max(0, miAsiento(p)), partida: p });
     } catch (e) { $('jPartidasErr').textContent = e.message; }
     finally { a.disabled = false; }
-  } else if (a.dataset.ja === 'cuenta') { $('jPartidas').close(); $('jRanking').close(); abrir('cuenta'); }
+  } else if (q === 'cuenta') { $('jPartidas').close(); $('jRanking').close(); abrir('cuenta'); }
 }
 let listaActual = [];
 function fecha(s) {
@@ -267,8 +373,8 @@ async function pintarPartidas() {
   listaActual = lista;
   const c = cuenta();
   $('jPartidasNota').innerHTML = !ON ? 'Partidas guardadas en este celular.'
-    : c ? 'Las tuyas, incluidas las que registró el anfitrión en línea.'
-    : 'Partidas de este celular. <button class="btn" data-ja="cuenta" style="min-height:34px;font-size:14px">Crea tu jugador</button> para subirlas y entrar al ranking.';
+    : c ? 'Las de este celular y las de la nube en las que jugaste.'
+    : 'Partidas de este celular. <button class="jlink" data-ja="cuenta">Entra con tu jugador</button> para subirlas y entrar al ranking.';
   if (err) $('jPartidasErr').textContent = 'No se pudieron traer las de la nube: ' + err;
   if (!lista.length) { list.innerHTML = '<li><div><small>Todavía no hay partidas terminadas.</small></div></li>'; return; }
   list.innerHTML = lista.map((p, k) => {
@@ -284,20 +390,20 @@ async function pintarRanking() {
   const body = $('jRankingBody'), c = cuenta();
   $('jRankingErr').textContent = '';
   if (!ON) { body.innerHTML = '<p>El ranking necesita las cuentas, que todavía no están configuradas en este juego.</p>'; return; }
-  if (!c) { body.innerHTML = '<p>Para ver el ranking y aparecer en él, crea tu jugador.</p><div class="row" style="justify-content:flex-start"><button class="btn pri" data-ja="cuenta">Crear mi jugador</button></div>'; return; }
   body.innerHTML = '<p class="hint">Cargando…</p>';
   try {
-    const r = await pedir(`/rest/v1/ranking?select=jugador,nombre,victorias,partidas,victorias_en_linea&juego=eq.${J.juego}&order=victorias.desc,partidas.asc&limit=50`);
-    if (!r || !r.length) { body.innerHTML = '<p>Todavía no hay partidas en el ranking. ¡Juega una!</p>'; return; }
+    const r = await pedir('/rest/v1/rpc/ranking', { method: 'POST', body: { p_juego: J.juego } });
+    const unete = c ? '' : '<p class="hint" style="text-align:left;margin:8px 0 0"><button class="jlink" data-ja="cuenta">Entra con tu jugador</button> para aparecer aquí.</p>';
+    if (!r || !r.length) { body.innerHTML = '<p>Todavía no hay partidas en el ranking. ¡Juega una!</p>' + unete; return; }
     body.innerHTML = `<table class="jtab"><thead><tr><th>#</th><th>Jugador</th><th class="n">Ganadas</th><th class="n">Jugadas</th><th class="n">En línea</th></tr></thead><tbody>${
-      r.map((x, i) => `<tr class="${x.jugador === c.id ? 'yo' : ''}"><td>${i + 1}</td><td>${esc(x.nombre)}</td><td class="n">${x.victorias}</td><td class="n">${x.partidas}</td><td class="n">${x.victorias_en_linea}</td></tr>`).join('')}</tbody></table>
-      <p class="hint" style="text-align:left;margin:8px 0 0">«En línea» son las partidas ganadas en salas con amigos.</p>`;
+      r.map((x, i) => `<tr class="${c && x.jugador === c.id ? 'yo' : ''}"><td>${i + 1}</td><td>${esc(x.nombre)}</td><td class="n">${x.victorias}</td><td class="n">${x.partidas}</td><td class="n">${x.victorias_en_linea}</td></tr>`).join('')}</tbody></table>
+      <p class="hint" style="text-align:left;margin:8px 0 0">«En línea» son las partidas ganadas en salas con amigos. Cuentan las partidas de quienes jugaron con su jugador.</p>${unete}`;
   } catch (e) { body.innerHTML = ''; $('jRankingErr').textContent = e.message; }
 }
 function abrir(que) {
-  if (que === 'cuenta') { pintarCuenta(); $('jCuenta').showModal(); }
-  else if (que === 'partidas') { $('jPartidas').showModal(); pintarPartidas(); subirPendientes(); }
-  else if (que === 'ranking') { $('jRanking').showModal(); pintarRanking(); }
+  if (que === 'cuenta') { modoCuenta = 'entrar'; pintarCuenta(); $('jCuenta').showModal(); }
+  else if (que === 'partidas') { $('jPartidas').showModal(); subirPendientes().finally(pintarPartidas); }
+  else if (que === 'ranking') { $('jRanking').showModal(); subirPendientes().finally(pintarRanking); }
 }
 
 /* ---------- visor de repeticiones ---------- */
@@ -344,6 +450,31 @@ function cerrarVisor(sinAviso) {
   if (!sinAviso && o && o.cerrar) o.cerrar();
 }
 
+/* ---------- red para el juego en línea ---------- */
+// Servidores STUN/TURN de Cloudflare (por medio de cloudflare/turn-worker.js). Sin ellos, o si no
+// responden, PeerJS usa los suyos. Se piden antes de crear o unirse a una sala y se guardan un rato.
+let ice = null;
+async function prepararRed() {
+  const url = window.JUEGOS_TURN_URL;
+  if (!url || (ice && ice.hasta > Date.now())) return;
+  try {
+    const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 5000);
+    const r = await fetch(url, { signal: ctl.signal, cache: 'no-store' });
+    clearTimeout(t);
+    if (!r.ok) return;
+    const d = await r.json();
+    let s = d && d.iceServers;
+    if (!s) return;
+    if (!Array.isArray(s)) s = [s];
+    // los navegadores tardan con el puerto 53: Cloudflare recomienda quitarlo
+    s = s.map(x => Object.assign({}, x, { urls: (Array.isArray(x.urls) ? x.urls : [x.urls]).filter(u => typeof u === 'string' && !/:53(\?|$)/.test(u)) })).filter(x => x.urls.length);
+    if (!s.length) return;
+    const ttl = Number(d.ttl) > 0 ? Number(d.ttl) : 3600;
+    ice = { servidores: s, hasta: Date.now() + ttl * 1000 / 2 };
+  } catch (e) {}
+}
+function opcionesPeer() { return ice && ice.hasta > Date.now() ? { config: { iceServers: ice.servidores } } : {}; }
+
 /* ---------- inicio ---------- */
 function init(o) {
   J = o;
@@ -351,11 +482,11 @@ function init(o) {
   pintarBoton();
   revisarCuenta().then(subirPendientes);
   window.addEventListener('online', subirPendientes);
-  // el otro juego pudo crear o cambiar el jugador
+  // el otro juego pudo entrar, salir o cambiar el jugador
   window.addEventListener('storage', e => { if (e.key === SES) { ses = leer(SES); avisar(); } });
 }
 const validUid = x => typeof x === 'string' && UUID.test(x) ? x : null;
 
-window.Juegos = { init, configurado: ON, cuenta, guardar, abrir, subirPendientes, validUid,
+window.Juegos = { init, configurado: ON, cuenta, guardar, abrir, subirPendientes, validUid, prepararRed, opcionesPeer, cambiarNombre,
   visor: { abrir: abrirVisor, cerrar: cerrarVisor, get activo() { return visor.activo; } } };
 })();
