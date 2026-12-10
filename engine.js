@@ -24,16 +24,29 @@ const AIM = { 1: 'other', 3: 'other', 8: 'other', 5: 'any' };
 const val = id => VALUES[id];
 const rnd = n => Math.floor(Math.random() * n);
 const pick = a => a[rnd(a.length)];
-function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = rnd(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+// el azar de la partida (barajar y quién empieza) sale de una semilla: con ella y las jugadas
+// se puede repetir la partida exacta. La computadora usa Math.random: sus jugadas quedan anotadas.
+function rand(S) {
+  let t = (S.rs = (S.rs + 0x6D2B79F5) | 0);
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+function shuffle(S, a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rand(S) * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 const goalFor = (n, opt) => (opt > 0 ? opt : n <= 3 ? 3 : 2);
 const cname = id => CARDS[val(id)].name;
 
 function newGame(seats, opt = {}) {
+  const seed = Number.isInteger(opt.seed) ? opt.seed >>> 0 : Math.floor(Math.random() * 4294967296);
   const S = {
     players: seats.map(s => ({ name: s.name, color: s.color, kind: s.kind, diff: s.diff || 'normal', pid: s.pid || null, tokens: 0, hand: [], played: [], out: false, shield: false })),
-    goal: goalFor(seats.length, opt.goal), round: 0, first: rnd(seats.length), you: opt.online ? -1 : 0,
+    goal: goalFor(seats.length, opt.goal), round: 0, first: 0, you: opt.online ? -1 : 0, rs: seed | 0,
     online: !!opt.online, secs: opt.secs || 0, gid: Math.random().toString(36).slice(2, 8), tick: 0, log: [], phase: 'idle'
   };
+  S.first = Math.floor(rand(S) * seats.length);
+  // repetición: asientos, opciones, semilla y cada jugada en orden
+  S.rec = { v: 1, seed, opt: { goal: S.goal, online: S.online, secs: S.secs },
+    seats: seats.map(s => ({ name: s.name, color: s.color, kind: s.kind, diff: s.diff || 'normal', uid: s.uid || null })), acts: [] };
   newRound(S);
   return S;
 }
@@ -46,7 +59,7 @@ function secret(S, i, title, text, cards, duel) { S.secret[i] = { seq: ++S.secre
 
 function newRound(S) {
   S.round++;
-  const deck = shuffle([...Array(21).keys()]);
+  const deck = shuffle(S, [...Array(21).keys()]);
   S.players.forEach(p => { p.hand = []; p.played = []; p.out = false; p.shield = false; });
   S.aside = deck.pop();
   S.asideUp = S.players.length === 2 ? [deck.pop(), deck.pop()] : [];
@@ -102,6 +115,7 @@ function play(S, i, move) {
     if (!targets.length) t = null;
   } else t = null;
   if (v === 1 && t != null && !(Number.isInteger(move.guess) && move.guess >= 0 && move.guess <= 10 && move.guess !== 1)) return false;
+  if (S.rec) S.rec.acts.push(['p', i, c, t, v === 1 && t != null ? move.guess : null]);
 
   p.hand.splice(p.hand.indexOf(c), 1);
   p.played.push(c); public_(S, c);
@@ -148,7 +162,7 @@ function play(S, i, move) {
     case 7: {
       const who = alive(S).filter(j => !S.players[j].shield);
       for (const j of who) { S.deck.push(S.players[j].hand.pop()); forgetHolder(S, j); }
-      shuffle(S.deck);
+      shuffle(S, S.deck);
       for (const j of who) S.players[j].hand.push(S.deck.pop());
       const safe = alive(S).filter(j => S.players[j].shield);
       say(`Juegas ${nm}: todos regresan su carta y reciben otra.`, `juega ${nm}: todos regresan su carta y reciben otra.`);
@@ -215,6 +229,7 @@ function play(S, i, move) {
 function decide(S, i, d) {
   if (S.phase !== 'decide' || !S.pending || S.pending.p !== i) return false;
   const pd = S.pending, p = S.players[i];
+  if (S.rec) S.rec.acts.push(['d', i, pd.type === 'aside' ? (d && d.swap ? 1 : 0) : (d && ['middle', 'bottom'].includes(d.pos) ? d.pos : 'top')]);
   if (pd.type === 'aside') {
     if (d && d.swap) { [p.hand[0], S.aside] = [S.aside, p.hand[0]]; addLog(S, `${A(S, i, 'Cambias tu carta', 'cambia su carta')} por la escondida.`); }
     else addLog(S, `${A(S, i, 'Te quedas con tu carta', 'se queda con su carta')}.`);
@@ -230,6 +245,7 @@ function decide(S, i, d) {
 }
 function endTurn(S) {
   if (S.phase !== 'done') return false;
+  if (S.rec) S.rec.acts.push(['e']);
   S.turn = nextAlive(S, S.turn);
   startTurn(S);
   return true;
@@ -260,7 +276,39 @@ function endRound(S) {
   S.winner = champ.length ? champ.sort((a, b) => S.players[b].tokens - S.players[a].tokens)[0] : null;
   S.tick++;
 }
-function nextRound(S) { if (S.phase !== 'roundEnd') return false; newRound(S); return true; }
+function nextRound(S) { if (S.phase !== 'roundEnd') return false; if (S.rec) S.rec.acts.push(['n']); newRound(S); return true; }
+
+/* ---------- repeticiones ---------- */
+function applyAct(S, a) {
+  if (!Array.isArray(a)) return false;
+  switch (a[0]) {
+    case 'p': return play(S, a[1], { card: a[2], target: a[3], guess: a[4] });
+    case 'd': return decide(S, a[1], typeof a[2] === 'string' ? { pos: a[2] } : { swap: !!a[2] });
+    case 'e': return endTurn(S);
+    case 'n': return nextRound(S);
+  }
+  return false;
+}
+function replayStart(rec) {
+  if (!rec || !Array.isArray(rec.seats) || !Array.isArray(rec.acts)) throw new Error('Repetición sin datos');
+  return newGame(rec.seats, Object.assign({}, rec.opt, { seed: rec.seed }));
+}
+// estado después de las primeras `upto` jugadas (todas si no se indica)
+function replay(rec, upto) {
+  const S = replayStart(rec), n = upto == null ? rec.acts.length : Math.min(upto, rec.acts.length);
+  for (let k = 0; k < n; k++) if (!applyAct(S, rec.acts[k])) { S.broken = k; break; }
+  return S;
+}
+// pasos que vale la pena mostrar: se omite el cambio de turno que solo pasa al siguiente jugador
+function replaySteps(rec) {
+  const S = replayStart(rec), stops = [0];
+  for (let k = 0; k < rec.acts.length; k++) {
+    const a = rec.acts[k];
+    if (!applyAct(S, a)) break;
+    if (!(a[0] === 'e' && S.phase === 'play')) stops.push(k + 1);
+  }
+  return stops;
+}
 
 /* ---------- computadora ---------- */
 const FORGET = { facil: 0.35, normal: 0.1, dificil: 0 };
@@ -347,8 +395,9 @@ function autoMove(S, i) {
 }
 
 /* ---------- lo que ve cada asiento ---------- */
-function view(S, seat) {
-  const n = S.players.length, rot = j => (j == null ? null : (j - seat + n) % n), open = S.phase === 'roundEnd' || S.phase === 'over';
+// all: todas las cartas a la vista (repeticiones)
+function view(S, seat, all) {
+  const n = S.players.length, rot = j => (j == null ? null : (j - seat + n) % n), open = all || S.phase === 'roundEnd' || S.phase === 'over';
   const players = [];
   for (let k = 0; k < n; k++) {
     const q = (k + seat) % n, p = S.players[q];
@@ -365,14 +414,14 @@ function view(S, seat) {
     gid: S.gid, tick: S.tick, round: S.round, goal: S.goal, phase: S.phase, turn: rot(S.turn), online: S.online, secs: S.secs,
     players, deck: S.deck.length, aside: open ? S.aside : (S.aside == null ? null : -1), asideUp: [...S.asideUp], log: S.log.slice(0, 8),
     last: S.last ? { p: rot(S.last.p), card: S.last.card, t: rot(S.last.t), guess: S.last.guess, note: S.last.note } : null,
-    pending: pd ? { p: rot(pd.p), type: pd.type, card: pd.p === seat ? pd.card : -1 } : null,
-    secret: S.secret[seat] || null, know, nothave,
+    pending: pd ? { p: rot(pd.p), type: pd.type, card: pd.p === seat || all ? pd.card : -1 } : null,
+    secret: all ? null : S.secret[seat] || null, know, nothave,
     result: S.result ? { winners: S.result.winners.map(rot), why: S.result.why, round: S.result.round } : null,
     winner: rot(S.winner)
   };
 }
 
-const api = { VALUES, COUNT, CARDS, KING, AIM, val, newGame, newRound, nextRound, play, decide, endTurn, legalTargets, botMove, botDecide, autoMove, view, goalFor };
+const api = { VALUES, COUNT, CARDS, KING, AIM, val, newGame, newRound, nextRound, play, decide, endTurn, legalTargets, botMove, botDecide, autoMove, view, goalFor, replay, replaySteps };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else root.MC = api;
 })(typeof window !== 'undefined' ? window : globalThis);

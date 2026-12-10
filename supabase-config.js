@@ -1,0 +1,8 @@
+// Proyecto de Supabase para jugadores, partidas y ranking (el mismo en Monstruos del Clóset y en Tercia).
+// Supabase → Project Settings → API: «Project URL» y la llave pública («anon» o «publishable»).
+// Esa llave se puede publicar: los datos los protegen las reglas de supabase/esquema.sql.
+// Vacío = sin cuentas: las partidas y sus repeticiones se guardan solo en el celular.
+window.JUEGOS_SUPABASE = {
+  url: 'https://vbjqlwvkujfatovklwxi.supabase.co',
+  key: 'sb_publishable_e1eDJ07YwHFtVO5hLUIc4w_W-ZbUqzI'
+};

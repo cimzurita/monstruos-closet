@@ -304,7 +304,9 @@ body.athome{overflow:hidden}
     <button class="btn pri big" id="hContinue" hidden>Continuar partida</button>
     <button class="btn pri big" id="hSolo">Contra la computadora</button>
     <button class="btn big" id="hOnline">En línea con amigos</button>
+    <div class="two"><button class="btn" id="hGames">Partidas</button><button class="btn" id="hRank">Ranking</button></div>
     <div class="two"><button class="btn" id="hCfg">Ajustes</button><button class="btn" id="hRules">Reglas</button></div>
+    <button class="btn" id="hAcct">👤 Crear mi jugador</button>
   </div>
 </div>
 
@@ -393,11 +395,13 @@ body.athome{overflow:hidden}
   <ol class="rank" id="endRank"></ol>
   <div class="rl" id="endReacts"></div>
   <p class="hint" id="endFeed" aria-live="polite" style="min-height:1.4em;margin:6px 0 0"></p>
-  <div class="row" style="justify-content:center"><button class="btn" id="bSeeTable">Ver la mesa</button><button class="btn" id="bEndMenu">Menú</button><button class="btn pri" id="bAgain">Jugar otra vez</button></div>
+  <div class="row" style="justify-content:center"><button class="btn" id="bSeeTable">Ver la mesa</button><button class="btn" id="bReplay">Ver repetición</button><button class="btn" id="bEndMenu">Menú</button><button class="btn pri" id="bAgain">Jugar otra vez</button></div>
 </dialog>
 
-<script src="engine.js?v=6"></script>
-<script src="art.js?v=6"></script>
+<script src="engine.js?v=7"></script>
+<script src="art.js?v=7"></script>
+<script src="supabase-config.js?v=7"></script>
+<script src="cuenta.js?v=7"></script>
 <script>
 {
 const ART=window.MCArt,val=MC.val,COL=ART.COL;
@@ -423,6 +427,8 @@ const GROUP=key=>{let off=0;for(const g of REACTS){if(g[0]===key)return g[2].map
 
 // S = partida completa (sin conexión o del anfitrión); V = lo que muestra esta pantalla
 let S=null,V=null,net=null,timer=null,gen=0,pick={bots:3,diff:'normal',goal:0};
+// RP: repetición a la vista ({rec, stops, seat}); mientras exista no hay partida en juego
+let RP=null;
 let rejoin=null,lastGid='',view='hand',autoKey='',annKey='',annUntil=0,annT=null,deferT=null,paused=false,pendingFn=null,bubbles={},seenKeys=new Set(),lastSend=0,sel={card:null,target:null,guess:null};
 let cfg={secs:20,know:false,react:true,vibe:true,name:''},clock=null,deadline=0;
 try{Object.assign(cfg,JSON.parse(localStorage.getItem('monstruos-cfg')||'{}'));}catch(e){}
@@ -442,10 +448,20 @@ function newGame(seats,opt={}){
   $('reacts').hidden=true;hideAnnounce();hideHome();
   ['dRound','dEnd','dSecret','dPeek'].forEach(d=>{if(isOpen(d))$(d).close();});
   S=MC.newGame(seats.map((s,p)=>Object.assign({color:p===0?ME:COLORS[p-1]},s)),opt);
+  S.t0=Date.now();
   sync();schedule();
 }
+const myUid=()=>{const c=Juegos.cuenta();return c?c.id:null;};
 function offlineGame(bots,diff,goal){
-  newGame([{name:'Tú',kind:'me'},...NAMES.slice(0,bots).map(name=>({name,kind:'bot',diff}))],{goal});
+  newGame([{name:'Tú',kind:'me',uid:myUid()},...NAMES.slice(0,bots).map(name=>({name,kind:'bot',diff}))],{goal});
+}
+// al terminar, el anfitrión (o quien jugó contra la computadora) guarda la partida con su repetición
+function saveGame(){
+  const r=S.rec,c=Juegos.cuenta();
+  Juegos.guardar({clave:S.gid+'-'+r.seed.toString(36),en_linea:S.online,modo:'lunas-'+S.goal,
+    jugadores:r.seats.map((s,i)=>({nombre:(i===0&&c?c.nombre:s.name)||'Jugador',tipo:s.kind==='bot'?'compu':'persona',usuario:i===0?myUid():s.uid||null,lunas:S.players[i].tokens,...(s.kind==='bot'?{diff:s.diff}:{})})),
+    ganador:S.winner,turnos:r.acts.filter(a=>a[0]==='p').length,duracion_s:Math.round((Date.now()-(S.t0||Date.now()))/1000),
+    jugada:new Date().toISOString(),repeticion:r});
 }
 // la pantalla se queda quieta mientras hay una ventana abierta (sin conexión) o el menú
 const held=()=>paused||(!(S&&S.online)&&['dSecret','dPeek','dRound','dEnd','dRules','dCfg'].some(isOpen));
@@ -521,6 +537,7 @@ function viewFor(q){
   return v;
 }
 function sync(){
+  if(S.phase==='over'&&!S.saved&&S.rec){S.saved=true;try{saveGame();}catch(e){}}
   V=viewFor(0);render();afterView();
   if(S.online&&net&&net.role==='host'){
     S.players.forEach((pl,q)=>{
@@ -532,7 +549,7 @@ function sync(){
 }
 /* --- reloj: sin conexión decide; en línea solo muestra el del anfitrión --- */
 function stopClock(){clearInterval(clock);clock=null;}
-function myMove(){return V&&!V.pause&&!V.players[0].out&&((V.phase==='play'&&V.turn===0)||(V.phase==='decide'&&V.pending&&V.pending.p===0));}
+function myMove(){return !RP&&V&&!V.pause&&!V.players[0].out&&((V.phase==='play'&&V.turn===0)||(V.phase==='decide'&&V.pending&&V.pending.p===0));}
 function armClock(){
   stopClock();
   if(!myMove()||!V.secs)return;
@@ -790,6 +807,7 @@ function showEnd(){
   $('endRank').innerHTML=rows.map((r,i)=>{if(i===0||r.p.tokens!==prev||rows[i-1].k===V.winner&&i===1)pos=i+1;prev=r.p.tokens;return `<li class="${r.k===V.winner?'first':''}"><span class="pos">${pos}°</span>${face(r.p.color,r.k===V.winner)}<b>${esc(r.p.me?'Tú':r.p.name)}</b>${moons(r.p.tokens,V.goal)}</li>`;}).join('');
   $('endFeed').textContent='';$('endReacts').hidden=!cfg.react;
   $('bAgain').textContent=guest?'Cerrar':'Jugar otra vez';
+  $('bReplay').hidden=guest||!S||!S.rec;
   if(!isOpen('dEnd'))$('dEnd').showModal();
 }
 
@@ -919,7 +937,7 @@ function onGuestConn(peer,conn){
       return reattach(q,conn,tok);
     }
     if(1+net.guests.length+net.bots.length>=6)return reject('La mesa está llena.');
-    net.guests.push({conn,name:uniqueName(m.name),seen:Date.now(),token:tok});
+    net.guests.push({conn,name:uniqueName(m.name),seen:Date.now(),token:tok,uid:Juegos.validUid(m.uid)});
     lobbyChanged();
   });
   conn.on('data',msg=>{
@@ -1005,7 +1023,7 @@ function deal(){
   const total=1+net.guests.length+net.bots.length;
   if(total<2||total>6)return;
   const used=new Set([myName(),...net.guests.map(g=>g.name)]),free=NAMES.filter(x=>!used.has(x));
-  const seats=[{name:myName(),kind:'me'},...net.guests.map(g=>({name:g.name,kind:'remote',pid:g.conn.peer})),
+  const me=myUid(),seats=[{name:myName(),kind:'me',uid:me},...net.guests.map(g=>({name:g.name,kind:'remote',pid:g.conn.peer,uid:g.uid&&g.uid!==me?g.uid:null})),
     ...net.bots.map((b,i)=>({name:free[i]||`Computadora ${i+1}`,kind:'bot',diff:b.diff}))];
   ['dOnline','dEnd','dRound'].forEach(d=>{if(isOpen(d))$(d).close();});
   newGame(seats,{online:true,secs:net.secs,goal:net.goal});
@@ -1030,7 +1048,7 @@ async function joinRoom(code,re){
   const to=setTimeout(()=>{if(mine()&&net.state!=='connected')fail('No se pudo conectar con la sala. Revisa el código y tu internet.');},15000);
   peer.on('open',()=>{
     if(!mine())return;
-    const conn=peer.connect(PREFIX+code.toLowerCase(),{reliable:true,serialization:'json',metadata:{proto:PROTO,name:cfg.name||'Invitado',token:TOKEN}});
+    const conn=peer.connect(PREFIX+code.toLowerCase(),{reliable:true,serialization:'json',metadata:{proto:PROTO,name:cfg.name||'Invitado',token:TOKEN,uid:myUid()}});
     net.conn=conn;
     conn.on('open',()=>{
       if(!mine())return;
@@ -1190,6 +1208,7 @@ $('dMsg').addEventListener('close',homeIfIdle);
 
 /* --- menú --- */
 function showHome(){
+  if(RP){Juegos.visor.cerrar();return;}   // salir de la repetición vuelve aquí
   $('reacts').hidden=true;hideAnnounce();
   if(S&&!S.online&&S.phase!=='over'&&!paused){paused=true;stopClock();}
   const cont=!!net||(!!V&&V.phase!=='over');
@@ -1240,6 +1259,37 @@ $('bSecOk').onclick=()=>$('dSecret').close();
 $('bSeeTable').onclick=()=>{$('dEnd').close();view='table';render();};
 $('tabs').addEventListener('click',e=>{const b=e.target.closest('[data-view]');if(b){view=b.dataset.view;render();}});
 $('bEndMenu').onclick=()=>{$('dEnd').close();showHome();};
+$('bReplay').onclick=()=>{if(S&&S.rec){$('dEnd').close();watchReplay(S.rec,{asiento:0});}};
+$('hGames').onclick=()=>Juegos.abrir('partidas');
+$('hRank').onclick=()=>Juegos.abrir('ranking');
+$('hAcct').onclick=()=>Juegos.abrir('cuenta');
+
+/* --- repeticiones: la partida se vuelve a jugar desde la semilla hasta la jugada elegida --- */
+function watchReplay(rec,info){
+  if(net){$('msgT').textContent='Estás en una sala';$('msgP').textContent='Sal de la sala para ver repeticiones.';$('dMsg').showModal();return;}
+  if(S&&S.phase!=='over'&&!confirm('Se terminará la partida en curso. ¿Ver la repetición?'))return;
+  let stops;
+  try{stops=MC.replaySteps(rec);}catch(e){$('msgT').textContent='No se pudo abrir';$('msgP').textContent='La repetición está dañada o es de otra versión del juego.';$('dMsg').showModal();return;}
+  stopLocal();
+  document.querySelectorAll('dialog[open]').forEach(d=>d.close());
+  const n=rec.seats.length,seat=Math.min(Math.max(0,info&&info.asiento||0),n-1);
+  RP={rec,stops,seat};
+  hideHome();view='table';autoKey='';
+  Juegos.visor.abrir({pasos:stops.length,ritmo:1600,
+    mostrar(k,fw){
+      const G=MC.replay(rec,stops[k]);
+      V=MC.view(G,seat,true);V.online=G.online;V.secs=0;V.pause=null;
+      V.players.forEach(p=>{p.off=false;p.away=false;});
+      render();
+      if(fw&&k>0)announce();else hideAnnounce();
+      // solo lo que pasó en este paso (el registro de la ronda crece hacia el inicio)
+      const P=k>0?MC.replay(rec,stops[k-1]):null;
+      const fresh=P&&P.round===G.round?G.log.slice(0,Math.max(1,G.log.length-P.log.length)):G.log.slice(0,1);
+      const head=k===0?'Reparto':G.phase==='over'?'Fin de la partida':`Ronda ${G.round}`;
+      return `${head} · ${fresh.reverse().join(' ')}`;
+    },
+    cerrar(){RP=null;V=null;hideAnnounce();render();showHome();}});
+}
 $('bAgain').onclick=()=>{
   $('dEnd').close();
   if(net&&net.role==='host')deal();
@@ -1283,6 +1333,9 @@ document.addEventListener('keydown',e=>{
 $('refList').innerHTML=[10,9,8,7,6,5,4,3,2,1,0].map(v=>`<li><span class="card mini" style="--c:${COL[v]}"><b>${v}</b>${ART.art(v)}</span><span><b>${esc(cardName(v))}</b> (×${MC.COUNT[v]}): ${esc(MC.CARDS[v].text)}</span></li>`).join('');
 $('homeLogo').innerHTML=ART.art(5)+ART.art(10)+ART.art(4);
 document.querySelector('header h1 svg').outerHTML=ART.art(10);
+Juegos.init({juego:'monstruos',boton:'hAcct',verRepeticion:watchReplay,nombre:()=>cfg.name,
+  modo:m=>{const g=+String(m).replace('lunas-','');return g?`${g} ${g===1?'luna':'lunas'}`:m;},
+  alCambiar:c=>{if(c&&!cfg.name){cfg.name=c.nombre;saveCfg();}}});
 buildReacts();headerRender();render();showHome();
 }
 </script>

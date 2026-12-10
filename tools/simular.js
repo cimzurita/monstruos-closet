@@ -52,11 +52,19 @@ for (let g = 0; g < N; g++) {
   stats.games++; stats.turns += turns; stats.maxTurns = Math.max(stats.maxTurns, turns);
   const w = S.players[S.winner];
   if (w.tokens < S.goal) fail(S, 'ganador sin las lunas necesarias');
+  // la repetición (semilla + jugadas) debe llegar exactamente al mismo final
+  const R = MC.replay(JSON.parse(JSON.stringify(S.rec)));
+  if (R.broken != null || R.phase !== 'over' || R.winner !== S.winner || R.round !== S.round || R.players.some((p, i) => p.tokens !== S.players[i].tokens || p.hand.join() !== S.players[i].hand.join() || p.played.join() !== S.players[i].played.join()))
+    fail(S, `la repetición no coincide (jugada ${R.broken}, fase ${R.phase})`);
+  const steps = MC.replaySteps(S.rec);
+  if (steps[steps.length - 1] !== S.rec.acts.length) fail(S, 'los pasos de la repetición no llegan al final');
+  stats.recSize = Math.max(stats.recSize || 0, JSON.stringify(S.rec).length);
   const key = n + 'j';
   const b = stats.byDiff[key] = stats.byDiff[key] || { win: { facil: 0, normal: 0, dificil: 0 }, seat: { facil: 0, normal: 0, dificil: 0 }, n };
   S.players.forEach(p => b.seat[p.diff]++); b.win[w.diff]++;
 }
 console.log(`Partidas: ${stats.games}/${N} · rondas: ${stats.rounds} · turnos por partida: ${(stats.turns / stats.games).toFixed(1)} (máx. ${stats.maxTurns})`);
+console.log(`Repetición más grande: ${(stats.recSize / 1024).toFixed(1)} KB`);
 console.log('Cómo se ganaron las rondas:', stats.why);
 console.log('Cartas jugadas por número:', stats.byCard);
 console.log('Partidas ganadas por asiento según dificultad (lo esperado al azar es 1 entre el número de jugadores):');
