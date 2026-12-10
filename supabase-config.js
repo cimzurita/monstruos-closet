@@ -8,4 +8,4 @@ window.JUEGOS_SUPABASE = {
 };
 // Worker de Cloudflare (cloudflare/turn-worker.js) que da los servidores de respaldo para jugar en línea.
 // Vacío = los de PeerJS.
-window.JUEGOS_TURN_URL = '';
+window.JUEGOS_TURN_URL = 'https://juegos-turn.mrzrcs.workers.dev/';
