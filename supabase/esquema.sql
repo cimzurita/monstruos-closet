@@ -1,4 +1,4 @@
--- Jugadores, partidas, ranking y amigos de Monstruos del Clóset y Tercia.
+-- Jugadores, partidas, ranking, Elo por temporadas y amigos de Monstruos del Clóset y Tercia.
 -- Un solo proyecto de Supabase sirve a los dos juegos. Se ejecuta completo en SQL Editor;
 -- se puede volver a ejecutar sin perder datos (también actualiza una instalación anterior).
 -- En Authentication → Sign In / Providers: «Allow anonymous sign-ins» activado y, en Email,
@@ -423,6 +423,134 @@ end $$;
 revoke execute on function public.borrar_aviso(bigint) from public, anon;
 grant execute on function public.borrar_aviso(bigint) to authenticated;
 
+-- ===================== Elo y temporadas =====================
+-- Una temporada es un trimestre del calendario en hora del centro de México (ene–mar, abr–jun, jul–sep
+-- y oct–dic) y se llama «2026-T4». Al empezar cada temporada todos vuelven a 1000.
+-- Solo cuentan las partidas en línea con al menos dos jugadores con cuenta (sin la computadora ni
+-- invitados) y que ganó alguien con cuenta. El ganador le gana a cada uno de los demás: con más de dos,
+-- cada pareja pesa 1/(n-1). K vale 40 en las primeras 10 partidas de la temporada y 24 después.
+-- Se calcula al pedirlo, en orden de fecha: así también cuenta un asiento que se reclamó después.
+-- Con 5 partidas en la temporada ya se tiene puesto; antes el Elo es provisional.
+create or replace function public.temporada_inicio(p_t timestamptz) returns timestamptz
+language sql stable set search_path = public as $$
+  select date_trunc('quarter', p_t at time zone 'America/Mexico_City') at time zone 'America/Mexico_City';
+$$;
+create or replace function public.temporada_siguiente(p_t timestamptz) returns timestamptz
+language sql stable set search_path = public as $$
+  select (date_trunc('quarter', p_t at time zone 'America/Mexico_City') + interval '3 months') at time zone 'America/Mexico_City';
+$$;
+create or replace function public.temporada_clave(p_t timestamptz) returns text
+language sql stable set search_path = public as $$
+  select to_char(p_t at time zone 'America/Mexico_City', 'YYYY') || '-T' || extract(quarter from p_t at time zone 'America/Mexico_City');
+$$;
+-- «2026-T4» → inicio de la temporada; null si no tiene ese formato
+create or replace function public.temporada_desde(p_clave text) returns timestamptz
+language sql stable set search_path = public as $$
+  select case when p_clave ~ '^[0-9]{4}-T[1-4]$'
+              then make_timestamptz(left(p_clave, 4)::int, (right(p_clave, 1)::int - 1) * 3 + 1, 1, 0, 0, 0, 'America/Mexico_City') end;
+$$;
+
+-- Elo de cada jugador con las partidas de un periodo (null = sin límite).
+create or replace function public.elo_tabla(p_juego text, p_desde timestamptz, p_hasta timestamptz)
+returns table (jugador uuid, elo int, partidas int, victorias int, mejor int)
+language plpgsql stable security definer set search_path = public as $$
+declare
+  r record; us uuid[]; u uuid; m int; i int; iw int;
+  ids uuid[] := '{}'; e float8[] := '{}'; n int[] := '{}'; g int[] := '{}'; b float8[] := '{}';
+  ra float8; pw float8; kw float8; dw float8;
+begin
+  for r in select (select array_agg(distinct (x->>'usuario')::uuid) from jsonb_array_elements(p.jugadores) x
+                    where x->>'usuario' is not null and x->>'tipo' is distinct from 'compu') as us,
+                  p.ganador_usuario as w
+             from partidas p
+            where p.juego = p_juego and p.en_linea and p.ganador_usuario is not null
+              and p.jugada >= coalesce(p_desde, '-infinity'::timestamptz) and p.jugada < coalesce(p_hasta, 'infinity'::timestamptz)
+            order by p.jugada, p.id
+  loop
+    us := r.us; m := coalesce(array_length(us, 1), 0);
+    continue when m < 2 or not (r.w = any(us));
+    foreach u in array us loop
+      if not (u = any(ids)) then ids := ids || u; e := e || 1000::float8; n := n || 0; g := g || 0; b := b || 1000::float8; end if;
+    end loop;
+    iw := array_position(ids, r.w);
+    ra := e[iw]; kw := case when n[iw] < 10 then 40 else 24 end; dw := 0;
+    foreach u in array us loop
+      continue when u = r.w;
+      i := array_position(ids, u);
+      pw := 1 / (1 + power(10::float8, (e[i] - ra) / 400));     -- lo que se esperaba que ganara
+      dw := dw + kw / (m - 1) * (1 - pw);
+      e[i] := e[i] - (case when n[i] < 10 then 40 else 24 end)::float8 / (m - 1) * (1 - pw);
+      n[i] := n[i] + 1; b[i] := greatest(b[i], e[i]);
+    end loop;
+    e[iw] := ra + dw; n[iw] := n[iw] + 1; g[iw] := g[iw] + 1; b[iw] := greatest(b[iw], e[iw]);
+  end loop;
+  return query select ids[k], round(e[k])::int, n[k], g[k], round(b[k])::int from generate_subscripts(ids, 1) k;
+end $$;
+revoke execute on function public.elo_tabla(text, timestamptz, timestamptz) from public, anon, authenticated;
+
+-- La tabla con puesto: solo quien tiene 5 partidas o más en el periodo; los demás van al final, sin puesto.
+create or replace function public.elo_puestos(p_juego text, p_desde timestamptz, p_hasta timestamptz)
+returns table (jugador uuid, elo int, partidas int, victorias int, mejor int, puesto int, clasificados int)
+language sql stable security definer set search_path = public as $$
+  select t.jugador, t.elo, t.partidas, t.victorias, t.mejor,
+         case when t.partidas >= 5 then (rank() over (partition by t.partidas >= 5 order by t.elo desc))::int end,
+         (count(*) filter (where t.partidas >= 5) over ())::int
+    from elo_tabla(p_juego, p_desde, p_hasta) t;
+$$;
+revoke execute on function public.elo_puestos(text, timestamptz, timestamptz) from public, anon, authenticated;
+
+-- Ranking Elo, público. p_temporada: null = la actual, «2026-T4» = esa, «historico» = todas las partidas.
+create or replace function public.ranking_elo(p_juego text, p_temporada text default null)
+returns table (jugador uuid, nombre text, elo int, partidas int, victorias int, mejor int, puesto int, temporada text)
+language plpgsql stable security definer set search_path = public as $$
+declare
+  d timestamptz; h timestamptz; c text;
+begin
+  if p_temporada = 'historico' then c := 'historico';
+  else
+    d := coalesce(temporada_desde(p_temporada), temporada_inicio(now()));
+    h := temporada_siguiente(d); c := temporada_clave(d);
+  end if;
+  return query
+    select t.jugador, j.nombre, t.elo, t.partidas, t.victorias, t.mejor, t.puesto, c
+      from elo_puestos(p_juego, d, h) t join jugadores j on j.id = t.jugador
+     order by t.puesto is null, t.elo desc, t.partidas desc, j.nombre
+     limit 100;
+end $$;
+revoke execute on function public.ranking_elo(text, text) from public;
+grant execute on function public.ranking_elo(text, text) to anon, authenticated;
+
+-- Elo de un jugador en un juego: la temporada actual, cómo terminó cada temporada anterior
+-- (la más reciente primero), su mejor Elo de temporada y su Elo histórico.
+create or replace function public.elo_jugador(p_jugador uuid, p_juego text)
+returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare
+  t timestamptz; act timestamptz := temporada_inicio(now()); x record;
+  actual jsonb; pasadas jsonb := '[]'; mejor int; hist jsonb;
+begin
+  select temporada_inicio(min(p.jugada)) into t from partidas p
+   where p.juego = p_juego and p.en_linea and p.jugadores @> jsonb_build_array(jsonb_build_object('usuario', p_jugador::text));
+  if t is null then return null; end if;
+  while t <= act loop
+    select * into x from elo_puestos(p_juego, t, temporada_siguiente(t)) q where q.jugador = p_jugador;
+    if found then
+      mejor := greatest(coalesce(mejor, 0), x.mejor);
+      if t = act then
+        actual := jsonb_build_object('elo', x.elo, 'partidas', x.partidas, 'victorias', x.victorias, 'puesto', x.puesto, 'clasificados', x.clasificados);
+      else
+        pasadas := jsonb_build_object('temporada', temporada_clave(t), 'elo', x.elo, 'partidas', x.partidas,
+                                      'puesto', x.puesto, 'clasificados', x.clasificados) || pasadas;
+      end if;
+    end if;
+    t := temporada_siguiente(t);
+  end loop;
+  select jsonb_build_object('elo', q.elo, 'partidas', q.partidas, 'puesto', q.puesto) into hist
+    from elo_puestos(p_juego, null, null) q where q.jugador = p_jugador;
+  if mejor is null then return null; end if;
+  return jsonb_build_object('temporada', temporada_clave(act), 'actual', actual, 'pasadas', pasadas, 'mejor', mejor, 'historico', hist);
+end $$;
+revoke execute on function public.elo_jugador(uuid, text) from public, anon, authenticated;
+
 -- ===================== Perfil y estadísticas =====================
 -- Lo de un jugador en un juego: partidas, victorias, rachas, las últimas 10 y sus rivales más frecuentes.
 -- Solo cuentas (como el ranking, que ya es público); nunca las partidas ni sus repeticiones.
@@ -472,7 +600,7 @@ $$;
 revoke execute on function public.estadisticas(uuid, text) from public, anon, authenticated;
 
 -- Perfil de un jugador (el mío si no se indica): nombre, desde cuándo juega, cuántos amigos tiene,
--- su relación conmigo y las estadísticas de los dos juegos.
+-- su relación conmigo y las estadísticas y el Elo de los dos juegos.
 create or replace function public.perfil(p_jugador uuid default null)
 returns jsonb language sql stable security definer set search_path = public as $$
   select jsonb_build_object(
@@ -486,7 +614,8 @@ returns jsonb language sql stable security definer set search_path = public as $
                      when exists (select 1 from amistades a where a.de = auth.uid() and a.para = j.id) then 'enviada'
                      when exists (select 1 from amistades a where a.para = auth.uid() and a.de = j.id) then 'recibida'
                      else 'ninguna' end,
-    'juegos', jsonb_build_object('monstruos', estadisticas(j.id, 'monstruos'), 'tercia', estadisticas(j.id, 'tercia')))
+    'juegos', jsonb_build_object('monstruos', estadisticas(j.id, 'monstruos') || jsonb_build_object('elo', elo_jugador(j.id, 'monstruos')),
+                                 'tercia', estadisticas(j.id, 'tercia') || jsonb_build_object('elo', elo_jugador(j.id, 'tercia'))))
     from jugadores j
    where j.id = coalesce(p_jugador, auth.uid());
 $$;

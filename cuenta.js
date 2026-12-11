@@ -281,6 +281,8 @@ const CSS = `
 .jtab th,.jtab td{padding:7px 6px;text-align:left;border-bottom:1px solid #ffffff1a}
 .jtab td.n,.jtab th.n{text-align:right;font-variant-numeric:tabular-nums}
 .jtab tr.yo td{color:var(--acc);font-weight:800}
+.jtab tr.prov td{opacity:.7}.jtab td small{color:var(--mute);font-weight:400}
+#jRankingBody .seg{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:4px}
 .jlink{background:none;border:0;color:var(--acc);font:inherit;font-weight:800;text-decoration:underline;padding:0;cursor:pointer}
 .jvisor{position:fixed;left:0;right:0;bottom:0;z-index:15;background:#000c;backdrop-filter:blur(6px);border-top:1px solid #ffffff26;padding:8px max(10px,2vw) calc(8px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:6px}
 .jvisor[hidden]{display:none}
@@ -301,6 +303,7 @@ dialog h2[autofocus]:focus{outline:none}
 .jtile{background:#ffffff10;border-radius:12px;padding:8px 6px;text-align:center}
 .jtile b{display:block;font-size:22px;line-height:1.2;font-variant-numeric:tabular-nums}
 .jtile b span{font-size:13px;color:var(--good)}
+.jtile b.largo{font-size:16px;line-height:1.65;white-space:nowrap}
 .jtile small{color:var(--mute);font-size:12px}
 .jsub{margin:12px 0 6px;font-weight:800;text-align:left}
 .jsub small{font-weight:400;color:var(--mute)}
@@ -436,6 +439,7 @@ async function accion(a) {
   const q = a.dataset.ja;
   if (['agregar', 'aceptar', 'rechazar', 'quitar', 'quitar-pregunta', 'quitar-no', 'unirme', 'invitar', 'borrar-aviso'].includes(q)) return accionAmigos(q, a);
   if (q === 'ir-amigos') { $('jBuzon').close(); abrirAmigos(); return; }
+  if (q === 'rank-vista') { rankVista = a.dataset.v; return pintarRanking(); }
   if (['perfil', 'perfil-juego', 'perfil-agregar', 'perfil-aceptar'].includes(q)) {
     if (q === 'perfil' && $('jCuenta').open) $('jCuenta').close();
     return accionPerfil(q, a);
@@ -492,19 +496,56 @@ async function pintarPartidas() {
       <button class="btn" data-ja="ver" data-k="${k}">Ver repetición</button></li>`;
   }).join('');
 }
+// Temporadas del Elo: trimestres en hora del centro de México, como en el servidor («2026-T4»).
+const MESES_T = ['ene–mar', 'abr–jun', 'jul–sep', 'oct–dic'];
+function temporadaActual(d = new Date()) {
+  const f = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City', year: 'numeric', month: 'numeric' }).formatToParts(d);
+  const y = +f.find(x => x.type === 'year').value, m = +f.find(x => x.type === 'month').value;
+  return { y, q: Math.ceil(m / 3) };
+}
+const claveT = t => `${t.y}-T${t.q}`;
+const anteriorT = t => t.q > 1 ? { y: t.y, q: t.q - 1 } : { y: t.y - 1, q: 4 };
+function nombreT(c) { const m = /^(\d{4})-T([1-4])$/.exec(c || ''); return m ? `${MESES_T[m[2] - 1]} ${m[1]}` : c; }
+function diasRestantes() {
+  const t = temporadaActual(), fin = Date.UTC(t.q === 4 ? t.y + 1 : t.y, t.q === 4 ? 0 : t.q * 3, 1, 6);   // 0 h en el centro de México
+  return Math.max(1, Math.ceil((fin - Date.now()) / 86400000));
+}
+// Divisiones por Elo
+function division(elo) {
+  return elo >= 1250 ? ['🔷', 'Diamante'] : elo >= 1150 ? ['🟡', 'Oro'] : elo >= 1050 ? ['⚪', 'Plata'] : ['🟤', 'Bronce'];
+}
+const lugar = n => `${n}.º`;
+let rankVista = 'temporada';
 async function pintarRanking() {
   const body = $('jRankingBody'), c = cuenta();
   $('jRankingErr').textContent = '';
   if (!ON) { body.innerHTML = '<p>El ranking necesita las cuentas, que todavía no están configuradas en este juego.</p>'; return; }
-  body.innerHTML = '<p class="hint">Cargando…</p>';
+  const t = temporadaActual(), ant = anteriorT(t);
+  const vistas = [['temporada', 'Temporada'], ['anterior', nombreT(claveT(ant))], ['historico', 'Histórico'], ['victorias', 'Victorias']];
+  const seg = `<div class="seg" role="group" aria-label="Qué ranking">${vistas.map(([k, n]) => `<button aria-pressed="${k === rankVista}" data-ja="rank-vista" data-v="${k}">${esc(n)}</button>`).join('')}</div>`;
+  body.innerHTML = seg + '<p class="hint">Cargando…</p>';
+  const unete = c ? '' : '<p class="hint" style="text-align:left;margin:8px 0 0"><button class="jlink" data-ja="cuenta">Entra con tu jugador</button> para aparecer aquí.</p>';
+  const nombre = x => `<button class="jlink" data-ja="perfil" data-id="${esc(x.jugador)}">${esc(x.nombre)}</button>`;
   try {
-    const r = await pedir('/rest/v1/rpc/ranking', { method: 'POST', body: { p_juego: J.juego } });
-    const unete = c ? '' : '<p class="hint" style="text-align:left;margin:8px 0 0"><button class="jlink" data-ja="cuenta">Entra con tu jugador</button> para aparecer aquí.</p>';
-    if (!r || !r.length) { body.innerHTML = '<p>Todavía no hay partidas en el ranking. ¡Juega una!</p>' + unete; return; }
-    body.innerHTML = `<table class="jtab"><thead><tr><th>#</th><th>Jugador</th><th class="n">Ganadas</th><th class="n">Jugadas</th><th class="n">En línea</th></tr></thead><tbody>${
-      r.map((x, i) => `<tr class="${c && x.jugador === c.id ? 'yo' : ''}"><td>${i + 1}</td><td><button class="jlink" data-ja="perfil" data-id="${esc(x.jugador)}">${esc(x.nombre)}</button></td><td class="n">${x.victorias}</td><td class="n">${x.partidas}</td><td class="n">${x.victorias_en_linea}</td></tr>`).join('')}</tbody></table>
-      <p class="hint" style="text-align:left;margin:8px 0 0">«En línea» son las partidas ganadas en salas con amigos. Cuentan las partidas de quienes jugaron con su jugador. Toca un nombre para ver su perfil.</p>${unete}`;
-  } catch (e) { body.innerHTML = ''; $('jRankingErr').textContent = e.message; }
+    if (rankVista === 'victorias') {
+      const r = await pedir('/rest/v1/rpc/ranking', { method: 'POST', body: { p_juego: J.juego } });
+      if (!r || !r.length) { body.innerHTML = seg + '<p>Todavía no hay partidas en el ranking. ¡Juega una!</p>' + unete; return; }
+      body.innerHTML = seg + `<table class="jtab"><thead><tr><th>#</th><th>Jugador</th><th class="n">Ganadas</th><th class="n">Jugadas</th><th class="n">En línea</th></tr></thead><tbody>${
+        r.map((x, i) => `<tr class="${c && x.jugador === c.id ? 'yo' : ''}"><td>${i + 1}</td><td>${nombre(x)}</td><td class="n">${x.victorias}</td><td class="n">${x.partidas}</td><td class="n">${x.victorias_en_linea}</td></tr>`).join('')}</tbody></table>
+        <p class="hint" style="text-align:left;margin:8px 0 0">Todas las partidas guardadas, también contra la computadora. «En línea» son las ganadas en salas con amigos. Toca un nombre para ver su perfil.</p>${unete}`;
+      return;
+    }
+    const p_temporada = rankVista === 'historico' ? 'historico' : rankVista === 'anterior' ? claveT(ant) : null;
+    const r = await pedir('/rest/v1/rpc/ranking_elo', { method: 'POST', body: { p_juego: J.juego, p_temporada } });
+    const titulo = rankVista === 'temporada' ? `Temporada ${nombreT(claveT(t))} · termina en ${diasRestantes()} ${diasRestantes() === 1 ? 'día' : 'días'}`
+      : rankVista === 'anterior' ? `Temporada ${nombreT(claveT(ant))} · terminada` : 'Todas las temporadas juntas';
+    const head = seg + `<p class="jsub">${esc(titulo)}</p>`;
+    const nota = `<p class="hint" style="text-align:left;margin:8px 0 0">Cuentan las partidas en línea entre jugadores con cuenta. Todos empiezan cada temporada (enero, abril, julio y octubre) con 1000. Con 5 partidas en la temporada tienes puesto. Divisiones: 🟤 Bronce, ⚪ Plata desde 1050, 🟡 Oro desde 1150 y 🔷 Diamante desde 1250.</p>`;
+    if (!r || !r.length) { body.innerHTML = head + `<p>${rankVista === 'temporada' ? 'Nadie ha jugado en línea esta temporada. ¡Arma una sala con tus amigos!' : 'No hubo partidas en línea.'}</p>` + nota + unete; return; }
+    body.innerHTML = head + `<table class="jtab"><thead><tr><th>#</th><th>Jugador</th><th class="n">Elo</th><th class="n">Ganadas</th></tr></thead><tbody>${
+      r.map(x => { const [i, d] = division(x.elo); return `<tr class="${c && x.jugador === c.id ? 'yo' : ''}${x.puesto ? '' : ' prov'}"><td>${x.puesto ? x.puesto : '–'}</td><td>${nombre(x)}${x.puesto ? '' : ' <small>provisional</small>'}</td>
+        <td class="n"><span title="${d}">${i}</span> ${x.elo}</td><td class="n">${x.victorias} de ${x.partidas}</td></tr>`; }).join('')}</tbody></table>${nota}${unete}`;
+  } catch (e) { body.innerHTML = seg; $('jRankingErr').textContent = e.message; }
 }
 function abrir(que, extra) {
   if (que === 'cuenta') { modoCuenta = 'entrar'; pintarCuenta(); $('jCuenta').showModal(); }
@@ -791,6 +832,11 @@ function logros(p) {
   const g = Object.values(p.juegos || {}).filter(Boolean), suma = k => g.reduce((s, x) => s + (x[k] | 0), 0);
   const max = k => g.reduce((s, x) => Math.max(s, x[k] | 0), 0);
   const haz = k => g.reduce((s, x) => s + ((x.hazanas && x.hazanas[k]) | 0), 0);
+  // Elo: el mejor de cualquier temporada y cómo terminaron las temporadas pasadas
+  const elos = g.map(x => x.elo).filter(Boolean), pasadas = elos.flatMap(x => x.pasadas || []);
+  const mejorElo = elos.reduce((s, x) => Math.max(s, x.mejor | 0), 0);
+  const podio = pasadas.filter(x => x.puesto && x.puesto <= 3 && x.clasificados >= 3).length;
+  const campeon = pasadas.filter(x => x.puesto === 1 && x.clasificados >= 2).length;
   return [
     ['🏆', 'Primera victoria', 'Gana una partida', suma('victorias'), 1, 10, 'b'],
     ['🥇', 'Diez victorias', 'Gana 10 partidas', suma('victorias'), 10, 20, 'p'],
@@ -805,7 +851,12 @@ function logros(p) {
     ['🧱', 'Remontada', 'Gana una partida en la que llegaste a ir último', haz('remonta'), 1, 40, 'o'],
     ['🎖️', 'Veterano', 'Juega en 30 días distintos', p.dias | 0, 30, 50, 'o'],
     ['👥', 'Sala llena', 'Gana una partida en línea con 4 personas o más', haz('sala4'), 1, 20, 'p'],
-    ['🔁', 'Revancha cobrada', 'Gana la revancha contra quien te acaba de ganar', haz('revancha'), 1, 25, 'p']
+    ['🔁', 'Revancha cobrada', 'Gana la revancha contra quien te acaba de ganar', haz('revancha'), 1, 25, 'p'],
+    ['⚪', 'División Plata', 'Llega a 1050 de Elo en una temporada', mejorElo, 1050, 15, 'b'],
+    ['🟡', 'División Oro', 'Llega a 1150 de Elo en una temporada', mejorElo, 1150, 30, 'p'],
+    ['🔷', 'División Diamante', 'Llega a 1250 de Elo en una temporada', mejorElo, 1250, 60, 'o'],
+    ['🏅', 'Podio', 'Termina una temporada entre los 3 primeros (con 3 clasificados o más)', podio, 1, 30, 'p'],
+    ['🏆', 'Campeón de temporada', 'Termina una temporada en primer lugar (con 2 clasificados o más)', campeon, 1, 60, 'o']
   ];
 }
 // Logros de un juego: salen de las hazañas que el juego anota en cada partida ({clave: veces}).
@@ -894,6 +945,7 @@ function pintarPerfil() {
       <div class="jtrofeos">${['x', 'o', 'p', 'b'].map(t => `<span title="${TROFEOS[t][1]}">${TROFEOS[t][0]} <b>${R[t]}</b></span>`).join('')}<small>${R.hechos} de ${R.total} logros</small></div>
     </div>
     <div class="seg" role="group" aria-label="Juego">${orden.map(k => `<button aria-pressed="${k === perfilJuego}" data-ja="perfil-juego" data-j="${k}">${esc(JUEGOS[k].nombre)}</button>`).join('')}</div>
+    ${pintarElo(e.elo)}
     ${e.partidas ? `<div class="jstats">${tile(e.partidas, 'partidas')}${tile(`${e.victorias} <span>${pct}%</span>`, 'victorias')}${tile(e.victorias_en_linea, 'ganadas en línea')}
       ${tile(e.mejor_racha, 'mejor racha')}${tile(e.racha, 'racha actual')}${tile(duracion(e.segundos), 'jugando', duracion(e.segundos).length > 6)}</div>
       <p class="jsub">Últimas partidas <small>(la más reciente a la izquierda)</small></p>
@@ -902,6 +954,16 @@ function pintarPerfil() {
       : `<p class="hint" style="text-align:left">${yo ? 'Todavía no tienes' : 'Todavía no tiene'} partidas guardadas en ${esc(JUEGOS[perfilJuego].nombre)}.</p>`}
     ${LJ ? subLogros(`Logros de ${esc(JUEGOS[perfilJuego].nombre)}`, LJ) : ''}
     ${subLogros('Logros generales', L)}`;
+}
+function pintarElo(x) {
+  if (!x) return '';
+  const a = x.actual, [i, d] = division(a ? a.elo : 1000);
+  const pas = (x.pasadas || []).slice(0, 8).map(t => `<li><div><b>${esc(nombreT(t.temporada))}</b><small>${t.puesto ? `${lugar(t.puesto)} de ${t.clasificados}` : 'sin puesto (menos de 5 partidas)'} · ${t.elo} Elo · ${t.partidas} ${t.partidas === 1 ? 'partida' : 'partidas'}</small></div>${t.puesto === 1 && t.clasificados >= 2 ? '<span aria-label="Campeón">🏆</span>' : t.puesto && t.puesto <= 3 && t.clasificados >= 3 ? '<span aria-label="Podio">🏅</span>' : ''}</li>`).join('');
+  return `<p class="jsub">Elo · temporada ${esc(nombreT(x.temporada))}</p>
+    <div class="jstats"><div class="jtile"><b>${a ? a.elo : '—'}</b><small>${a ? `${i} ${d}` : 'sin partidas aún'}</small></div>
+      <div class="jtile"><b>${a && a.puesto ? lugar(a.puesto) : '—'}</b><small>${a && a.puesto ? `de ${a.clasificados}` : a ? `${a.partidas} de 5 para puesto` : 'puesto'}</small></div>
+      <div class="jtile"><b>${x.mejor}</b><small>mejor Elo</small></div></div>
+    ${pas ? `<p class="jsub">Temporadas pasadas</p><ul class="jlist">${pas}</ul>` : ''}`;
 }
 async function abrirPerfil(id) {
   $('jPerfilErr').textContent = ''; $('jPerfilBody').innerHTML = '<p class="hint">Cargando…</p>'; $('jPerfilT').textContent = 'Perfil';

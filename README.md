@@ -81,13 +81,20 @@ Con Supabase configurado, además:
 - **Partidas en la nube:** al terminar, el anfitrión manda la partida a cada invitado; todos la
   guardan en su celular y la puede subir cualquiera que tenga jugador. Se guarda una sola vez
   y cada participante aparta su asiento. Solo la ven (con su repetición) quienes jugaron.
-- **Ranking** por juego: partidas jugadas y ganadas. Lo puede ver cualquiera, aun sin entrar.
+- **Ranking** por juego, público (lo puede ver cualquiera, aun sin entrar):
+  - **Elo por temporadas.** Una temporada es un trimestre (ene–mar, abr–jun, jul–sep y oct–dic, hora
+    del centro de México) y todos empiezan en 1000. Cuentan solo las partidas en línea entre dos o más
+    jugadores con cuenta que ganó alguien con cuenta. El ganador le gana a cada uno de los demás (con
+    más de dos, cada pareja pesa 1/(n-1)); K = 40 en las primeras 10 partidas de la temporada y 24
+    después. Con 5 partidas se tiene puesto. Divisiones: Bronce, Plata (1050), Oro (1150) y Diamante (1250).
+    Se calcula en el servidor al pedirlo (`ranking_elo`), así que un asiento reclamado después también cuenta.
+  - Pestañas: temporada actual, la anterior, histórico (todas las partidas) y por victorias (el ranking de antes).
 - **Amigos:** se agregan por el nombre exacto de su jugador y el otro acepta. Son los mismos en
   Monstruos y en Tercia. Se ve quién está en línea, en qué juego y en qué sala; desde la lista te
   unes a su sala (aunque sea del otro juego) o lo invitas a la tuya y le llega un aviso.
   Cada juego abierto manda un latido cada 45 s; sin latido en 90 s, el amigo aparece desconectado.
-- **Perfil:** partidas, victorias, rachas, últimas 10, tiempo jugado y rivales frecuentes de cada juego,
-  más los logros: 14 generales, 15 de Monstruos del Clóset y 9 de Tercia, con puntos G (como Xbox),
+- **Perfil:** Elo, división y puesto de la temporada, mejor Elo y cómo terminó cada temporada pasada; partidas, victorias, rachas, últimas 10, tiempo jugado y rivales frecuentes de cada juego,
+  más los logros: 19 generales (5 de Elo: divisiones Plata, Oro y Diamante, podio y campeón de temporada), 15 de Monstruos del Clóset y 9 de Tercia, con puntos G (como Xbox),
   trofeos de bronce, plata y oro y un platino por juego (como PlayStation). Las jugadas que cuentan
   para los logros se anotan con la partida (`hazanas` de cada asiento). Se abre desde tu jugador («📊 Mi perfil»), tocando un amigo o un nombre del ranking.
   Solo muestra cuentas, nunca las partidas de otros.
