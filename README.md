@@ -110,6 +110,9 @@ Con Supabase configurado, además:
   olvidadiza a 1 luna, con consejos que salen en el momento justo y marcan lo que explican (`Juegos.guia`
   de `cuenta.js`, el mismo en Tercia). La mesa espera mientras hay un consejo abierto, no se guarda ni
   cuenta para el ranking y se puede saltar. Al terminarlo el botón queda como «🎓 Tutorial».
+- **Logros solo entre personas:** los logros y sus premios solo cuentan partidas sin la computadora
+  (`estadisticas(...).logros` y `perfil.dias_logros` en el servidor). Las estadísticas del perfil siguen
+  contando todas las partidas.
 - **Avatar:** «🧍 Mi avatar» en tu jugador y en tu perfil. Es de cuerpo completo, con dos cuerpos base y
   todo libre: altura, complexión, 12 tonos de piel, cara, orejas, nariz (forma, altura y tamaño), boca,
   pecas, lunar, cicatriz, ojeras, rubor, forma y color de cada ojo, pestañas, cejas, 12 peinados con

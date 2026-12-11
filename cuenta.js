@@ -861,12 +861,15 @@ function abrirAmigos() {
 /* ---------- perfil y estadísticas ---------- */
 // Logros: se calculan con las estadísticas de los dos juegos.
 // [ícono, nombre, qué pide, valor, meta, puntos (como en Xbox), trofeo (b bronce, p plata, o oro, x platino, como en PlayStation)]
+// Los logros solo cuentan partidas sin la computadora: salen de «logros» de cada juego (el servidor ya
+// quitó esas partidas). Sin ese dato (esquema viejo) no se gana ninguno.
+const deLogros = x => (x && x.logros) || { partidas: 0, victorias: 0, victorias_en_linea: 0, mejor_racha: 0, hazanas: {} };
 function logros(p) {
-  const g = Object.values(p.juegos || {}).filter(Boolean), suma = k => g.reduce((s, x) => s + (x[k] | 0), 0);
+  const g = Object.values(p.juegos || {}).filter(Boolean).map(deLogros), suma = k => g.reduce((s, x) => s + (x[k] | 0), 0);
   const max = k => g.reduce((s, x) => Math.max(s, x[k] | 0), 0);
   const haz = k => g.reduce((s, x) => s + ((x.hazanas && x.hazanas[k]) | 0), 0);
   // Elo: el mejor de cualquier temporada y cómo terminaron las temporadas pasadas
-  const elos = g.map(x => x.elo).filter(Boolean), pasadas = elos.flatMap(x => x.pasadas || []);
+  const elos = Object.values(p.juegos || {}).filter(Boolean).map(x => x.elo).filter(Boolean), pasadas = elos.flatMap(x => x.pasadas || []);
   const mejorElo = elos.reduce((s, x) => Math.max(s, x.mejor | 0), 0);
   const podio = pasadas.filter(x => x.puesto && x.puesto <= 3 && x.clasificados >= 3).length;
   const campeon = pasadas.filter(x => x.puesto === 1 && x.clasificados >= 2).length;
@@ -882,7 +885,7 @@ function logros(p) {
     ['🤝', 'Buena compañía', 'Ten 3 amigos', p.amigos | 0, 3, 15, 'b'],
     ['🌙', 'Nocturno', 'Gana una partida entre las 12 y las 5 de la mañana', haz('noct'), 1, 10, 'b'],
     ['🧱', 'Remontada', 'Gana una partida en la que llegaste a ir último', haz('remonta'), 1, 40, 'o'],
-    ['🎖️', 'Veterano', 'Juega en 30 días distintos', p.dias | 0, 30, 50, 'o'],
+    ['🎖️', 'Veterano', 'Juega en 30 días distintos', p.dias_logros | 0, 30, 50, 'o'],
     ['👥', 'Sala llena', 'Gana una partida en línea con 4 personas o más', haz('sala4'), 1, 20, 'p'],
     ['🔁', 'Revancha cobrada', 'Gana la revancha contra quien te acaba de ganar', haz('revancha'), 1, 25, 'p'],
     ['⚪', 'División Plata', 'Llega a 1050 de Elo en una temporada', mejorElo, 1050, 15, 'b'],
@@ -937,7 +940,7 @@ function logrosDeJuego(k, h) {
   return L.concat([['💎', `Platino de ${JUEGOS[k].nombre}`, 'Consigue todos los logros de este juego', L.filter(x => x[3] >= x[4]).length, L.length, 0, 'x']]);
 }
 function todosLosLogros(p) {
-  return logros(p).concat(...Object.keys(JUEGOS).map(k => logrosDeJuego(k, p.juegos[k] && p.juegos[k].hazanas) || []));
+  return logros(p).concat(...Object.keys(JUEGOS).map(k => logrosDeJuego(k, deLogros(p.juegos[k]).hazanas) || []));
 }
 const hecho = x => x[3] >= x[4];
 function resumenLogros(L) {
@@ -971,7 +974,7 @@ function pintarPerfil() {
   const quien = yo ? 'Tú' : esc(p.nombre);
   const rivales = (e.rivales || []).map(r => `<li><div><button class="jlink" data-ja="perfil" data-id="${esc(r.jugador)}">${esc(r.nombre)}</button>
       <small>${r.partidas} ${r.partidas === 1 ? 'partida' : 'partidas'} juntos · ${quien} ${r.mias} – ${r.suyas} ${esc(r.nombre)}</small></div></li>`).join('');
-  const L = logros(p), LJ = logrosDeJuego(perfilJuego, e.hazanas), R = resumenLogros(todosLosLogros(p));
+  const L = logros(p), LJ = logrosDeJuego(perfilJuego, deLogros(e).hazanas), R = resumenLogros(todosLosLogros(p));
   const av = AV() ? avatarDePerfil(p) : null;
   if (av && !yo) avCache.set(p.jugador, av);
   body.innerHTML = `<div class="jptop">${av ? `<div class="javfig">${AV().dibujar(av)}</div>` : ''}<div>
@@ -991,7 +994,8 @@ function pintarPerfil() {
       ${rivales ? `<p class="jsub">Rivales frecuentes</p><ul class="jlist">${rivales}</ul>` : ''}`
       : `<p class="hint" style="text-align:left">${yo ? 'Todavía no tienes' : 'Todavía no tiene'} partidas guardadas en ${esc(JUEGOS[perfilJuego].nombre)}.</p>`}
     ${LJ ? subLogros(`Logros de ${esc(JUEGOS[perfilJuego].nombre)}`, LJ) : ''}
-    ${subLogros('Logros generales', L)}`;
+    ${subLogros('Logros generales', L)}
+    <p class="hint" style="text-align:left;margin:8px 0 0">Los logros y sus premios solo cuentan partidas sin la computadora.</p>`;
 }
 function pintarElo(x) {
   if (!x) return '';
@@ -1086,12 +1090,11 @@ const cabeza = (id, nombre, tam = 32) => AV() ? `<span class="jcab" aria-hidden=
 function premiosPerfil(p) {
   if (!AV() || !p) return { premios: {}, titulos: [], de: {} };
   const L = { g: logros(p) };
-  for (const k of Object.keys(JUEGOS)) L[k] = logrosDeJuego(k, p.juegos && p.juegos[k] && p.juegos[k].hazanas) || [];
+  for (const k of Object.keys(JUEGOS)) L[k] = logrosDeJuego(k, deLogros(p.juegos && p.juegos[k]).hazanas) || [];
   const num = f => {
     const [k, h] = f.split('.');
-    if (!h) return Object.values(p.juegos || {}).reduce((s, x) => s + ((x && x[k]) | 0), 0);
-    const g = p.juegos && p.juegos[k];
-    return g && g.hazanas ? g.hazanas[h] | 0 : 0;
+    if (!h) return Object.values(p.juegos || {}).reduce((s, x) => s + (deLogros(x)[k] | 0), 0);
+    return deLogros(p.juegos && p.juegos[k]).hazanas[h] | 0;
   };
   const camp = [...new Set(Object.values(p.juegos || {}).flatMap(x => (x && x.elo && x.elo.pasadas) || []).filter(t => t.puesto === 1 && t.clasificados >= 2).map(t => t.temporada))];
   return AV().premiosDe(L, num, camp);
