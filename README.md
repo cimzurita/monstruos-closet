@@ -49,6 +49,11 @@ conectan directo con PeerJS. El anfitrión lleva la partida y manda a cada invit
 ver: su carta, lo que se jugó y sus secretos (espiar, duelos, intercambios). Si un invitado deja de
 responder 15 s, la computadora juega por él.
 
+En la sala, **🔗 Compartir enlace** abre el menú de compartir del celular (o copia el enlace):
+quien lo abre entra directo a la sala, y si no tiene nombre se le pide antes. **👥 Invitar amigos**
+abre la lista de amigos. Al terminar, cada invitado puede tocar **Quiero revancha**; el anfitrión ve
+quién la pidió y con **Revancha** reparte otra vez con la misma mesa.
+
 ### Respaldo para conectarse (Cloudflare)
 
 Cuando las redes no dejan que los celulares se conecten directo (pasa mucho con datos móviles), la
