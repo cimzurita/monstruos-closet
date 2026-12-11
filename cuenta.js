@@ -12,7 +12,7 @@ const MAX_LOCAL = 30;
 // cada nombre se vuelve un correo interno (nunca se manda nada a esa dirección)
 const DOMINIO = 'jugadores.cimzurita.github.io';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-let J = null;                            // opciones del juego: {juego, verRepeticion, alCambiar, boton, botonAmigos, nombre, modo, sala, unirse}
+let J = null;                            // opciones del juego: {juego, verRepeticion, alCambiar, boton, botonAmigos, botonBuzon, nombre, modo, sala, unirse}
 // los juegos que comparten jugadores y amigos; «ruta» es su carpeta en GitHub Pages
 const JUEGOS = { monstruos: { nombre: 'Monstruos del Clóset', ruta: 'monstruos-closet' }, tercia: { nombre: 'Tercia', ruta: 'tercia' } };
 let ses = leer(SES);
@@ -144,7 +144,7 @@ async function entrar(nombre, clave) {
 async function salir() {
   await latir(false);
   try { if (ses) await pedir('/auth/v1/logout', { method: 'POST' }); } catch (e) {}
-  amigos = [];
+  amigos = []; buzon = [];
   ses = null; escribir(SES, null); avisar();
 }
 async function cambiarNombre(nombre) {
@@ -262,6 +262,7 @@ const CSS = `
 .jdot.on{background:var(--good);box-shadow:0 0 0 3px #5fd39a40}
 .jbadge{display:inline-block;font-size:12px;font-weight:800;line-height:1.5;padding:0 7px;border-radius:99px;background:var(--bad,#ff6b5b);color:#fff;margin-left:4px;vertical-align:middle}
 .jbadge.on{background:var(--good);color:#06200f}
+.javisos[popover]{inset:auto;margin:0;border:0;padding:0;background:none;overflow:visible;color:inherit}
 .javisos{position:fixed;top:max(10px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:30;display:flex;flex-direction:column;gap:8px;width:min(94vw,460px)}
 .javiso{display:flex;flex-direction:column;gap:8px;padding:12px 14px;border-radius:14px;background:#221c2b;border:2px solid var(--acc);box-shadow:0 8px 24px #000a;color:var(--ink)}
 .javiso .row{margin:0;gap:6px;justify-content:flex-end}
@@ -281,7 +282,11 @@ function montar() {
   <ul class="jlist" id="jAmigosList"></ul><p class="err" id="jAmigosErr" role="alert"></p>
   <p class="hint" style="text-align:left;margin:8px 0 0">Tus amigos son los mismos en Monstruos del Clóset y en Tercia. Si están en una sala, puedes unirte desde aquí.</p>
   <div class="row"><button class="btn pri" data-jx="cerrar">Cerrar</button></div></dialog>
-<div class="javisos" id="jAvisos" aria-live="polite"></div>
+<dialog id="jBuzon"><h2>Buzón</h2>
+  <ul class="jlist" id="jBuzonList"></ul><p class="err" id="jBuzonErr" role="alert"></p>
+  <p class="hint" style="text-align:left;margin:8px 0 0">Solicitudes de amistad, respuestas e invitaciones a salas, de Monstruos del Clóset y de Tercia. Las invitaciones valen 10 minutos.</p>
+  <div class="row"><button class="btn" data-ja="ir-amigos">👥 Amigos</button><button class="btn pri" data-jx="cerrar">Cerrar</button></div></dialog>
+<div class="javisos" id="jAvisos" popover="manual" aria-live="polite"></div>
 <dialog id="jRanking"><h2>Ranking</h2><div id="jRankingBody"></div><p class="err" id="jRankingErr" role="alert"></p><div class="row"><button class="btn pri" data-jx="cerrar">Cerrar</button></div></dialog>
 <div class="jvisor" id="jVisor" hidden role="region" aria-label="Repetición">
   <div class="cap" id="jVisorCap" aria-live="polite"></div>
@@ -314,6 +319,10 @@ function montar() {
     if (e.key === 'Enter' && e.target.id === 'jAmigoNombre') { e.preventDefault(); $('jAmigos').querySelector('[data-ja=agregar]').click(); }
   });
   $('jAmigos').addEventListener('close', () => { clearInterval(amigosT); amigosT = null; });
+  // cualquier ventana (también las del juego) que se abra o cierre: los avisos siguen a la vista
+  document.addEventListener('close', e => { if (e.target.tagName === 'DIALOG' && e.target.contains($('jAvisos'))) setTimeout(colocarAvisos, 0); }, true);
+  new MutationObserver(() => { if ($('jAvisos').children.length) colocarAvisos(); })
+    .observe(document.body, { subtree: true, attributes: true, attributeFilter: ['open'] });
   $('jCuenta').addEventListener('keydown', e => {
     if (e.key !== 'Enter' || !/jNombre|jClave/.test(e.target.id)) return;
     e.preventDefault(); const b = $('jCuentaRow').querySelector('.btn.pri[data-ja]'); if (b) b.click();
@@ -362,7 +371,8 @@ function pintarCuenta() {
 }
 async function accion(a) {
   const q = a.dataset.ja;
-  if (['agregar', 'aceptar', 'rechazar', 'quitar', 'quitar-pregunta', 'quitar-no', 'unirme', 'invitar'].includes(q)) return accionAmigos(q, a);
+  if (['agregar', 'aceptar', 'rechazar', 'quitar', 'quitar-pregunta', 'quitar-no', 'unirme', 'invitar', 'borrar-aviso'].includes(q)) return accionAmigos(q, a);
+  if (q === 'ir-amigos') { $('jBuzon').close(); abrirAmigos(); return; }
   if (q === 'modo') { modoCuenta = a.dataset.m; pintarCuenta(); const f = $('jNombre') || $('jClave'); if (f) f.focus(); return; }
   if (['crear', 'entrar', 'proteger', 'salir'].includes(q)) {
     a.disabled = true; $('jCuentaErr').textContent = '';
@@ -387,7 +397,7 @@ async function accion(a) {
       J.verRepeticion(rep, { asiento: Math.max(0, miAsiento(p)), partida: p });
     } catch (e) { $('jPartidasErr').textContent = e.message; }
     finally { a.disabled = false; }
-  } else if (q === 'cuenta') { $('jPartidas').close(); $('jRanking').close(); $('jAmigos').close(); abrir('cuenta'); }
+  } else if (q === 'cuenta') { $('jPartidas').close(); $('jRanking').close(); $('jAmigos').close(); $('jBuzon').close(); abrir('cuenta'); }
 }
 let listaActual = [];
 function fecha(s) {
@@ -434,6 +444,7 @@ function abrir(que) {
   else if (que === 'partidas') { $('jPartidas').showModal(); subirPendientes().finally(pintarPartidas); }
   else if (que === 'ranking') { $('jRanking').showModal(); subirPendientes().finally(pintarRanking); }
   else if (que === 'amigos') abrirAmigos();
+  else if (que === 'buzon') abrirBuzon();
 }
 
 /* ---------- visor de repeticiones ---------- */
@@ -499,7 +510,11 @@ async function latir(activo) {
   if (!fuera) latiendo = true;
   try {
     const r = await pedir('/rest/v1/rpc/latido', { method: 'POST', keepalive: fuera, body: { p_juego: J.juego, p_sala: fuera ? null : salaActual(), p_activo: !fuera } });
-    if (r && !fuera) { resumen = r; pintarBotonAmigos(); (r.invitaciones || []).forEach(avisoInvitacion); }
+    if (r && !fuera) {
+      resumen = r; pintarBotonAmigos();
+      (Array.isArray(r.nuevos) ? r.nuevos : (r.invitaciones || []).map(x => Object.assign({ tipo: 'invitacion' }, x))).forEach(avisoNuevo);
+      if ($('jBuzon').open && Array.isArray(r.nuevos) && r.nuevos.length) pintarBuzon(true);
+    }
   } catch (e) {}
   finally { if (!fuera) { latiendo = false; if (otraVez) { otraVez = false; latir(); } } }
 }
@@ -511,23 +526,99 @@ function programarLatido() {
 function presencia() { clearTimeout(presT); presT = setTimeout(() => latir(), 400); }
 function pintarBotonAmigos() {
   const b = J && J.botonAmigos && $(J.botonAmigos);
-  if (!b) return;
   const r = cuenta() && resumen, n = r ? r.en_linea | 0 : 0, s = r ? r.solicitudes | 0 : 0;
-  b.innerHTML = '👥 Amigos' + (n ? ` <span class="jbadge on">${n} en línea</span>` : '') + (s ? ` <span class="jbadge">${s} ${s === 1 ? 'solicitud' : 'solicitudes'}</span>` : '');
+  if (b) b.innerHTML = '👥 Amigos' + (n ? ` <span class="jbadge on">${n} en línea</span>` : '') + (s ? ` <span class="jbadge">${s} ${s === 1 ? 'solicitud' : 'solicitudes'}</span>` : '');
+  const z = J && J.botonBuzon && $(J.botonBuzon), u = r ? r.buzon | 0 : 0;
+  if (z) z.innerHTML = '📬 Buzón' + (u ? ` <span class="jbadge">${u}</span>` : '');
 }
-function avisoInvitacion(x) {
-  if (!x || !JUEGOS[x.juego] || !/^[A-Z]{4}$/.test(x.sala || '') || salaActual() === x.sala) return;
-  const d = document.createElement('div');
+// avisos emergentes: encima de todo (popover). Con una ventana abierta, lo de afuera no se puede tocar,
+// así que la caja de avisos se mueve dentro de esa ventana y regresa al cerrarla.
+function colocarAvisos() {
+  const caja = $('jAvisos'), abiertas = [...document.querySelectorAll('dialog[open]')];
+  const donde = abiertas.length ? abiertas[abiertas.length - 1] : document.body;
+  if (caja.parentNode !== donde) donde.append(caja);
+  if (caja.showPopover && caja.children.length) { try { if (caja.matches(':popover-open')) caja.hidePopover(); caja.showPopover(); } catch (e) {} }
+}
+function emergente(html, botones, ms) {
+  const caja = $('jAvisos'), d = document.createElement('div');
   d.className = 'javiso'; d.setAttribute('role', 'alert');
-  d.innerHTML = `<span>🎲 <b>${esc(x.de)}</b> te invita a su sala de ${esc(JUEGOS[x.juego].nombre)}.</span><span class="row"><button class="btn" data-jw="no">Ahora no</button><button class="btn pri" data-jw="si">Unirme</button></span>`;
-  d.querySelector('[data-jw=si]').onclick = () => { d.remove(); unirseA(x.juego, x.sala); };
-  d.querySelector('[data-jw=no]').onclick = () => d.remove();
-  $('jAvisos').append(d);
-  setTimeout(() => d.remove(), 90000);
+  d.innerHTML = `<span>${html}</span><span class="row"></span>`;
+  const quitar = () => { d.remove(); if (!caja.children.length && caja.hidePopover && caja.matches(':popover-open')) caja.hidePopover(); };
+  botones.forEach(([txt, pri, fn]) => {
+    const b = document.createElement('button');
+    b.className = 'btn' + (pri ? ' pri' : ''); b.textContent = txt;
+    b.onclick = () => { quitar(); if (fn) fn(); };
+    d.lastElementChild.append(b);
+  });
+  caja.append(d);
+  colocarAvisos();
+  setTimeout(quitar, ms || 90000);
+  if (navigator.vibrate) try { navigator.vibrate(60); } catch (e) {}
+}
+function avisoNuevo(x) {
+  if (!x || !x.tipo) return;
+  if (x.tipo === 'invitacion') {
+    if (!JUEGOS[x.juego] || !/^[A-Z]{4}$/.test(x.sala || '') || salaActual() === x.sala) return;
+    emergente(`🎲 <b>${esc(x.de)}</b> te invita a su sala de ${esc(JUEGOS[x.juego].nombre)}.`,
+      [['Ahora no'], ['Unirme', true, () => unirseA(x.juego, x.sala)]]);
+  } else if (x.tipo === 'solicitud') {
+    const id = validUid(x.de_id);
+    emergente(`👋 <b>${esc(x.de)}</b> quiere ser tu amigo.`,
+      [['Ver buzón', false, () => abrir('buzon')], ['Aceptar', true, () => responderDesdeAviso(id, x.de)]], 120000);
+  } else if (x.tipo === 'aceptada') {
+    emergente(`🤝 <b>${esc(x.de)}</b> aceptó tu solicitud. Ya son amigos.`, [['Listo', true]], 20000);
+  }
+}
+async function responderDesdeAviso(id, nombre) {
+  if (!id) return;
+  try {
+    await pedir('/rest/v1/rpc/responder_amistad', { method: 'POST', body: { p_jugador: id, p_aceptar: true } });
+    emergente(`🤝 Ya eres amigo de <b>${esc(nombre)}</b>.`, [['Listo', true]], 8000);
+    latir();
+    if ($('jAmigos').open) pintarAmigos();
+    if ($('jBuzon').open) pintarBuzon();
+  } catch (e) { emergente(esc(e.message), [['Cerrar', true]], 15000); }
+}
+
+/* ---------- buzón ---------- */
+let buzon = [];
+async function pintarBuzon(recargar) {
+  const c = cuenta(), list = $('jBuzonList');
+  if (!ON || !c) {
+    list.innerHTML = `<li><div>${!ON ? 'El buzón necesita las cuentas, que todavía no están configuradas en este juego.'
+      : 'Para recibir solicitudes e invitaciones, <button class="jlink" data-ja="cuenta">entra con tu jugador</button>.'}</div></li>`;
+    return;
+  }
+  if (recargar !== false) {
+    if (!buzon.length) list.innerHTML = '<li><div><small>Cargando…</small></div></li>';
+    try { buzon = await pedir('/rest/v1/rpc/buzon', { method: 'POST', body: {} }) || []; $('jBuzonErr').textContent = ''; }
+    catch (e) { $('jBuzonErr').textContent = e.message; }
+  }
+  if (!buzon.length) { list.innerHTML = '<li><div><small>No tienes avisos. Aquí llegan las solicitudes de amistad, las respuestas y las invitaciones a salas.</small></div></li>'; return; }
+  const mia = salaActual();
+  list.innerHTML = buzon.map(x => {
+    const n = esc(x.nombre), id = esc(x.de), cuando = hace(x.creada), nuevo = x.leido ? '' : ' on';
+    if (x.tipo === 'solicitud') return `<li><span class="jdot${nuevo}"></span><div><b>${n}</b><small>Quiere ser tu amigo · ${cuando}</small></div>
+      <button class="btn" data-ja="rechazar" data-id="${id}">Rechazar</button><button class="btn pri" data-ja="aceptar" data-id="${id}">Aceptar</button></li>`;
+    const borrar = `<button class="btn" data-ja="borrar-aviso" data-k="${+x.id}" aria-label="Borrar aviso">✕</button>`;
+    if (x.tipo === 'aceptada') return `<li><span class="jdot${nuevo}"></span><div><b>${n}</b><small>Aceptó tu solicitud · ${cuando}</small></div>${borrar}</li>`;
+    const vigente = Date.now() - new Date(x.creada) < 10 * 60000 && JUEGOS[x.juego] && x.sala !== mia;
+    return `<li><span class="jdot${nuevo}"></span><div><b>${n}</b><small>Te invitó a su sala de ${esc(JUEGOS[x.juego] ? JUEGOS[x.juego].nombre : 'juego')} (${esc(x.sala)}) · ${cuando}</small></div>
+      ${vigente ? `<button class="btn pri" data-ja="unirme" data-j="${esc(x.juego)}" data-s="${esc(x.sala)}">Unirme</button>` : ''}${borrar}</li>`;
+  }).join('');
+}
+async function abrirBuzon() {
+  $('jBuzonErr').textContent = '';
+  $('jBuzon').showModal();
+  await pintarBuzon();
+  if (ON && cuenta() && buzon.some(x => !x.leido)) {
+    try { await pedir('/rest/v1/rpc/marcar_leidos', { method: 'POST', body: {} }); if (resumen) { resumen.buzon = 0; pintarBotonAmigos(); } } catch (e) {}
+  }
 }
 function unirseA(juego, sala) {
   if (!JUEGOS[juego] || !/^[A-Z]{4}$/.test(sala || '')) return;
   if ($('jAmigos').open) $('jAmigos').close();
+  if ($('jBuzon').open) $('jBuzon').close();
   if (juego === J.juego && J.unirse) { J.unirse(sala); return; }
   if (salaActual() && !confirm(`Saldrás de tu sala para abrir ${JUEGOS[juego].nombre}. ¿Continuar?`)) return;
   location.href = urlJuego(juego, sala);
@@ -597,6 +688,8 @@ async function accionAmigos(q, a) {
       if (r === 'enviada' || r === 'aceptada') $('jAmigoNombre').value = '';
     } else if (q === 'aceptar' || q === 'rechazar') {
       await pedir('/rest/v1/rpc/responder_amistad', { method: 'POST', body: { p_jugador: id, p_aceptar: q === 'aceptar' } });
+    } else if (q === 'borrar-aviso') {
+      await pedir('/rest/v1/rpc/borrar_aviso', { method: 'POST', body: { p_id: +a.dataset.k } });
     } else if (q === 'quitar') {
       quitarId = null;
       await pedir('/rest/v1/rpc/quitar_amistad', { method: 'POST', body: { p_jugador: id } });
@@ -606,9 +699,10 @@ async function accionAmigos(q, a) {
       const ok = await pedir('/rest/v1/rpc/invitar', { method: 'POST', body: { p_jugador: id, p_juego: J.juego, p_sala: mia } });
       $('jAmigoNota').textContent = ok ? `Invitación enviada a ${a.dataset.n}. Le llegará en menos de un minuto.` : 'Espera unos segundos antes de volver a invitar.';
     }
-    await pintarAmigos();
+    if ($('jAmigos').open) await pintarAmigos();
+    if ($('jBuzon').open) await pintarBuzon();
     latir();
-  } catch (e) { $('jAmigosErr').textContent = e.message; }
+  } catch (e) { $('jAmigosErr').textContent = e.message; $('jBuzonErr').textContent = e.message; }
   finally { a.disabled = false; }
 }
 function abrirAmigos() {

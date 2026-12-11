@@ -81,6 +81,8 @@ Con Supabase configurado, además:
   Monstruos y en Tercia. Se ve quién está en línea, en qué juego y en qué sala; desde la lista te
   unes a su sala (aunque sea del otro juego) o lo invitas a la tuya y le llega un aviso.
   Cada juego abierto manda un latido cada 45 s; sin latido en 90 s, el amigo aparece desconectado.
+- **Buzón:** solicitudes de amistad, «aceptó tu solicitud» e invitaciones a salas, en los dos juegos.
+  Cada aviso nuevo sale además como aviso emergente la próxima vez que abras cualquiera de los dos.
 
 Lo que no protege todavía: el anfitrión registra el resultado, así que alguien que modifique la página
 podría inventar victorias. Para evitarlo, una función en el servidor puede repetir la partida con

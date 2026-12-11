@@ -197,21 +197,40 @@ create table if not exists public.amistades (
 create unique index if not exists amistades_pareja on public.amistades (least(de, para), greatest(de, para));
 create index if not exists amistades_para on public.amistades (para);
 
--- Invitaciones a una sala; se entregan con el siguiente latido de quien la recibe y se borran.
-create table if not exists public.invitaciones (
+-- Buzón: avisos para cada jugador. «solicitud» (alguien quiere ser tu amigo), «aceptada» (aceptó la tuya)
+-- e «invitacion» (te invita a su sala). Uno por pareja y tipo: uno nuevo reemplaza al anterior.
+-- «entregado»: ya salió el aviso emergente; «leido»: ya abrió el buzón.
+create table if not exists public.avisos (
   id bigint generated always as identity primary key,
-  de uuid not null references public.jugadores(id) on delete cascade,
   para uuid not null references public.jugadores(id) on delete cascade,
-  juego text not null check (juego in ('monstruos', 'tercia')),
-  sala text not null check (sala ~ '^[A-Z]{4}$'),
-  creada timestamptz not null default now()
+  de uuid not null references public.jugadores(id) on delete cascade,
+  tipo text not null check (tipo in ('solicitud', 'aceptada', 'invitacion')),
+  juego text check (juego in ('monstruos', 'tercia')),
+  sala text check (sala ~ '^[A-Z]{4}$'),
+  creada timestamptz not null default now(),
+  entregado boolean not null default false,
+  leido boolean not null default false
 );
-create index if not exists invitaciones_para on public.invitaciones (para);
+create unique index if not exists avisos_pareja_tipo on public.avisos (para, de, tipo);
+-- la primera versión de los amigos entregaba las invitaciones en otra tabla; ahora van en el buzón
+drop table if exists public.invitaciones;
 
 alter table public.presencia enable row level security;
 alter table public.amistades enable row level security;
-alter table public.invitaciones enable row level security;
-revoke all on public.presencia, public.amistades, public.invitaciones from anon, authenticated;
+alter table public.avisos enable row level security;
+revoke all on public.presencia, public.amistades, public.avisos from anon, authenticated;
+
+-- las solicitudes que ya estaban pendientes también llegan al buzón
+insert into public.avisos (para, de, tipo, creada)
+select a.para, a.de, 'solicitud', a.creada from public.amistades a where not a.aceptada
+on conflict (para, de, tipo) do nothing;
+
+create or replace function public.dejar_aviso(p_para uuid, p_de uuid, p_tipo text, p_juego text default null, p_sala text default null)
+returns void language sql security definer set search_path = public as $$
+  insert into avisos (para, de, tipo, juego, sala) values (p_para, p_de, p_tipo, p_juego, p_sala)
+  on conflict (para, de, tipo) do update set juego = excluded.juego, sala = excluded.sala, creada = now(), entregado = false, leido = false;
+$$;
+revoke execute on function public.dejar_aviso(uuid, uuid, text, text, text) from public, anon, authenticated;
 
 create or replace function public.es_amigo(a uuid, b uuid)
 returns boolean language sql stable security definer set search_path = public as $$
@@ -220,13 +239,14 @@ $$;
 revoke execute on function public.es_amigo(uuid, uuid) from public, anon, authenticated;
 
 -- Cada juego lo llama cada 45 s mientras está abierto (y con p_activo = false al cerrarse).
--- Devuelve cuántos amigos están en línea, cuántas solicitudes esperan y las invitaciones nuevas.
+-- Devuelve cuántos amigos están en línea, cuántas solicitudes esperan, cuántos avisos sin leer hay en el
+-- buzón y los avisos que todavía no se mostraron («nuevos»; «invitaciones» es para la versión anterior).
 create or replace function public.latido(p_juego text, p_sala text default null, p_activo boolean default true)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare
   yo uuid := auth.uid();
   s text := upper(btrim(coalesce(p_sala, '')));
-  inv jsonb;
+  nuevos jsonb;
 begin
   if yo is null or not exists (select 1 from jugadores where id = yo) then return null; end if;
   if p_juego not in ('monstruos', 'tercia') then p_juego := null; end if;
@@ -234,16 +254,20 @@ begin
   insert into presencia (jugador, visto, activo, juego, sala)
   values (yo, now(), coalesce(p_activo, true), p_juego, s)
   on conflict (jugador) do update set visto = excluded.visto, activo = excluded.activo, juego = excluded.juego, sala = excluded.sala;
-  with b as (delete from invitaciones i where i.para = yo returning i.de, i.juego, i.sala, i.creada)
-  select coalesce(jsonb_agg(jsonb_build_object('de', j.nombre, 'de_id', b.de, 'juego', b.juego, 'sala', b.sala) order by b.creada), '[]'::jsonb)
-    into inv
+  if not coalesce(p_activo, true) then return null; end if;
+  delete from avisos where para = yo and tipo <> 'solicitud' and creada < now() - interval '30 days';
+  with b as (update avisos v set entregado = true where v.para = yo and not v.entregado returning v.id, v.tipo, v.de, v.juego, v.sala, v.creada)
+  select coalesce(jsonb_agg(jsonb_build_object('id', b.id, 'tipo', b.tipo, 'de', j.nombre, 'de_id', b.de, 'juego', b.juego, 'sala', b.sala, 'creada', b.creada) order by b.creada), '[]'::jsonb)
+    into nuevos
     from b join jugadores j on j.id = b.de
-   where b.creada > now() - interval '10 minutes';
+   where b.tipo <> 'invitacion' or b.creada > now() - interval '10 minutes';
   return jsonb_build_object(
     'en_linea', (select count(*) from amistades a join presencia p on p.jugador = case when a.de = yo then a.para else a.de end
                   where a.aceptada and (a.de = yo or a.para = yo) and p.activo and p.visto > now() - interval '90 seconds'),
     'solicitudes', (select count(*) from amistades where para = yo and not aceptada),
-    'invitaciones', inv);
+    'buzon', (select count(*) from avisos where para = yo and not leido),
+    'nuevos', nuevos,
+    'invitaciones', coalesce((select jsonb_agg(x) from jsonb_array_elements(nuevos) x where x->>'tipo' = 'invitacion'), '[]'::jsonb));
 end $$;
 revoke execute on function public.latido(text, text, boolean) from public, anon;
 grant execute on function public.latido(text, text, boolean) to authenticated;
@@ -287,11 +311,17 @@ begin
   select * into a from amistades where (de = yo and para = otro) or (de = otro and para = yo) for update;
   if found then
     if a.aceptada then return 'ya_amigos'; end if;
-    if a.de = otro then update amistades set aceptada = true where de = otro and para = yo; return 'aceptada'; end if;
+    if a.de = otro then
+      update amistades set aceptada = true where de = otro and para = yo;
+      delete from avisos where para = yo and de = otro and tipo = 'solicitud';
+      perform dejar_aviso(otro, yo, 'aceptada');
+      return 'aceptada';
+    end if;
     return 'pendiente';
   end if;
   if (select count(*) from amistades where de = yo and not aceptada) >= 30 then return 'limite'; end if;
   insert into amistades (de, para) values (yo, otro);
+  perform dejar_aviso(otro, yo, 'solicitud');
   return 'enviada';
 exception when unique_violation then return 'pendiente';
 end $$;
@@ -301,13 +331,19 @@ grant execute on function public.solicitar_amistad(text) to authenticated;
 -- Aceptar o rechazar una solicitud que me llegó.
 create or replace function public.responder_amistad(p_jugador uuid, p_aceptar boolean)
 returns boolean language plpgsql security definer set search_path = public as $$
+declare ok boolean;
 begin
   if p_aceptar then
     update amistades set aceptada = true where de = p_jugador and para = auth.uid() and not aceptada;
   else
     delete from amistades where de = p_jugador and para = auth.uid() and not aceptada;
   end if;
-  return found;
+  ok := found;
+  if ok then
+    delete from avisos where para = auth.uid() and de = p_jugador and tipo = 'solicitud';
+    if p_aceptar then perform dejar_aviso(p_jugador, auth.uid(), 'aceptada'); end if;
+  end if;
+  return ok;
 end $$;
 revoke execute on function public.responder_amistad(uuid, boolean) from public, anon;
 grant execute on function public.responder_amistad(uuid, boolean) to authenticated;
@@ -317,7 +353,7 @@ create or replace function public.quitar_amistad(p_jugador uuid)
 returns boolean language plpgsql security definer set search_path = public as $$
 declare yo uuid := auth.uid();
 begin
-  delete from invitaciones where (de = yo and para = p_jugador) or (de = p_jugador and para = yo);
+  delete from avisos where (de = yo and para = p_jugador) or (de = p_jugador and para = yo);
   delete from amistades where (de = yo and para = p_jugador) or (de = p_jugador and para = yo);
   return found;
 end $$;
@@ -332,10 +368,42 @@ declare
   s text := upper(btrim(coalesce(p_sala, '')));
 begin
   if yo is null or not es_amigo(yo, p_jugador) or p_juego not in ('monstruos', 'tercia') or s !~ '^[A-Z]{4}$' then return false; end if;
-  if exists (select 1 from invitaciones where de = yo and para = p_jugador and creada > now() - interval '15 seconds') then return false; end if;
-  delete from invitaciones where de = yo and para = p_jugador;
-  insert into invitaciones (de, para, juego, sala) values (yo, p_jugador, p_juego, s);
+  if exists (select 1 from avisos where de = yo and para = p_jugador and tipo = 'invitacion' and creada > now() - interval '15 seconds') then return false; end if;
+  perform dejar_aviso(p_jugador, yo, 'invitacion', p_juego, s);
   return true;
 end $$;
 revoke execute on function public.invitar(uuid, text, text) from public, anon;
 grant execute on function public.invitar(uuid, text, text) to authenticated;
+
+-- Mi buzón: solicitudes pendientes, solicitudes aceptadas e invitaciones de los últimos 30 días.
+create or replace function public.buzon()
+returns table (id bigint, tipo text, de uuid, nombre text, juego text, sala text, creada timestamptz, leido boolean)
+language sql stable security definer set search_path = public as $$
+  select v.id, v.tipo, v.de, j.nombre, v.juego, v.sala, v.creada, v.leido
+    from avisos v join jugadores j on j.id = v.de
+   where v.para = auth.uid()
+     and (v.tipo <> 'solicitud' or exists (select 1 from amistades a where a.de = v.de and a.para = v.para and not a.aceptada))
+   order by v.creada desc
+   limit 60;
+$$;
+revoke execute on function public.buzon() from public, anon;
+grant execute on function public.buzon() to authenticated;
+
+-- Al abrir el buzón todo queda leído.
+create or replace function public.marcar_leidos()
+returns integer language sql security definer set search_path = public as $$
+  with u as (update avisos set leido = true, entregado = true where para = auth.uid() and not leido returning 1)
+  select count(*)::int from u;
+$$;
+revoke execute on function public.marcar_leidos() from public, anon;
+grant execute on function public.marcar_leidos() to authenticated;
+
+-- Borrar un aviso del buzón (las solicitudes se quitan al aceptarlas o rechazarlas).
+create or replace function public.borrar_aviso(p_id bigint)
+returns boolean language plpgsql security definer set search_path = public as $$
+begin
+  delete from avisos where id = p_id and para = auth.uid() and tipo <> 'solicitud';
+  return found;
+end $$;
+revoke execute on function public.borrar_aviso(bigint) from public, anon;
+grant execute on function public.borrar_aviso(bigint) to authenticated;

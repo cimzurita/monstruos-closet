@@ -306,7 +306,7 @@ body.athome{overflow:hidden}
     <button class="btn big" id="hOnline">En línea con amigos</button>
     <div class="two"><button class="btn" id="hGames">Partidas</button><button class="btn" id="hRank">Ranking</button></div>
     <div class="two"><button class="btn" id="hCfg">Ajustes</button><button class="btn" id="hRules">Reglas</button></div>
-    <button class="btn" id="hFriends">👥 Amigos</button>
+    <div class="two"><button class="btn" id="hFriends">👥 Amigos</button><button class="btn" id="hInbox">📬 Buzón</button></div>
     <button class="btn" id="hAcct">👤 Crear mi jugador</button>
   </div>
 </div>
@@ -1304,6 +1304,7 @@ $('hGames').onclick=()=>Juegos.abrir('partidas');
 $('hRank').onclick=()=>Juegos.abrir('ranking');
 $('hAcct').onclick=()=>Juegos.abrir('cuenta');
 $('hFriends').onclick=()=>Juegos.abrir('amigos');
+$('hInbox').onclick=()=>Juegos.abrir('buzon');
 // sala abierta o a la que ya entré, para que mis amigos la vean y puedan unirse
 function roomCode(){return net&&net.code&&(net.role==='host'?net.ready:net.state==='connected')?net.code:null;}
 // unirse a la sala de un amigo (desde la lista de amigos, una invitación o ?sala=)
@@ -1384,7 +1385,7 @@ document.addEventListener('keydown',e=>{
 $('refList').innerHTML=[10,9,8,7,6,5,4,3,2,1,0].map(v=>`<li><span class="card mini" style="--c:${COL[v]}"><b>${v}</b>${ART.art(v)}</span><span><b>${esc(cardName(v))}</b> (×${MC.COUNT[v]}): ${esc(MC.CARDS[v].text)}</span></li>`).join('');
 $('homeLogo').innerHTML=ART.art(5)+ART.art(10)+ART.art(4);
 document.querySelector('header h1 svg').outerHTML=ART.art(10);
-Juegos.init({juego:'monstruos',boton:'hAcct',botonAmigos:'hFriends',sala:roomCode,unirse:joinFriend,verRepeticion:watchReplay,nombre:()=>cfg.name,
+Juegos.init({juego:'monstruos',boton:'hAcct',botonAmigos:'hFriends',botonBuzon:'hInbox',sala:roomCode,unirse:joinFriend,verRepeticion:watchReplay,nombre:()=>cfg.name,
   modo:m=>{const g=+String(m).replace('lunas-','');return g?`${g} ${g===1?'luna':'lunas'}`:m;},
   alCambiar:c=>{if(c&&!cfg.name){cfg.name=c.nombre;saveCfg();}}});
 buildReacts();headerRender();render();showHome();
