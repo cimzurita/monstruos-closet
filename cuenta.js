@@ -115,7 +115,7 @@ async function crearCuenta(nombre, clave) {
   try { await pedir('/rest/v1/jugadores', { method: 'POST', body: { id: ses.id, nombre }, prefer: 'return=minimal' }); }
   catch (e) { if (e.code !== '23505') throw e; await cargarNombre(); if (!ses.nombre) throw e; }
   ses.nombre = nombre; escribir(SES, ses);
-  pasarPartidas(viejo); avisar(); subirPendientes();
+  pasarPartidas(viejo); avisar(); subirPendientes(); traerMiAvatar();
   return cuenta();
 }
 // un jugador anónimo (de antes) se queda con su nombre, su id y sus partidas, y gana contraseña
@@ -140,7 +140,7 @@ async function entrar(nombre, clave) {
   await cargarNombre();
   if (!ses.nombre) { ses.nombre = nombre; await pedir('/rest/v1/jugadores', { method: 'POST', body: { id: ses.id, nombre }, prefer: 'return=minimal' }).catch(() => {}); escribir(SES, ses); }
   if (viejo !== ses.id) pasarPartidas(viejo);
-  avisar(); subirPendientes();
+  avisar(); subirPendientes(); traerMiAvatar();
   return cuenta();
 }
 async function salir() {
@@ -175,7 +175,7 @@ async function revisarCuenta() {
     if (!ses.nombre) await cargarNombre();
     escribir(SES, ses);
     try { await asegurarJugador(); } catch (e) { cuentaRota = e.message; }
-    avisar();
+    avisar(); traerMiAvatar();
   } catch (e) {}
 }
 
@@ -336,6 +336,25 @@ dialog h2[autofocus]:focus{outline:none}
 #jAmigosForm{margin-bottom:10px}
 .jlist .btn.danger{background:var(--bad,#ff6b5b);border-color:var(--bad,#ff6b5b);color:#fff}
 body.jrep{padding-bottom:120px}
+.jcab{flex:none;display:inline-block;vertical-align:middle;line-height:0}.jtab .jcab{margin-right:6px}
+#jAvatar{width:min(96vw,620px);max-width:none}#jAvatar[open]{display:flex;flex-direction:column;max-height:96dvh;overflow:hidden}#jAvatar>h2{margin-bottom:4px}
+.javtop{display:flex;gap:10px;align-items:flex-end;justify-content:center;background:radial-gradient(circle at 50% 60%,#ffffff1f,#0000 70%);border-radius:14px;padding:6px 0}
+.javtop{flex:none}.javtop>svg{height:min(26dvh,250px);width:auto}.javtop>div{display:flex;flex-direction:column;align-items:center;gap:4px}
+.jtitulo{display:block;font-size:12px;font-weight:800;color:var(--acc);text-align:center;max-width:120px}
+#jAvatarTabs{flex:none;display:flex;gap:6px;overflow-x:auto;margin:8px 0 6px;padding-bottom:4px;scrollbar-width:thin}
+#jAvatarTabs button{flex:none;min-height:38px;padding:0 13px;border-radius:99px;border:1px solid #ffffff33;background:#ffffff12;color:var(--ink);font:inherit;font-size:15px;font-weight:700;cursor:pointer}
+#jAvatarTabs button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#1a1405}
+#jAvatarBody{flex:1 1 auto;min-height:110px;overflow:auto;display:flex;flex-direction:column;gap:10px;text-align:left}
+.javg>b{display:block;font-size:14px;margin-bottom:4px}.javops{display:flex;flex-wrap:wrap;gap:6px}.javops.sub{margin-top:6px;padding-left:10px;border-left:2px solid #ffffff22}
+.jchip{min-height:36px;padding:4px 11px;border-radius:99px;border:1px solid #ffffff33;background:#ffffff12;color:var(--ink);font:inherit;font-size:14px;cursor:pointer}
+.jchip[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#1a1405;font-weight:800}
+.jchip.lock{opacity:.6;border-style:dashed;display:flex;flex-direction:column;align-items:flex-start;line-height:1.2;border-radius:12px}.jchip.lock small{font-size:11px;color:var(--mute)}
+.jsw{width:32px;height:32px;border-radius:50%;border:2px solid #ffffff44;cursor:pointer;padding:0;color:var(--ink);background:#ffffff12;font-weight:800}
+.jsw[aria-pressed=true]{outline:3px solid var(--acc);outline-offset:2px}
+.javnota{color:var(--mute);font-size:12px;display:block;width:100%}
+#jAvatar .row{flex:none}#jAvatarNota{flex:none;margin:6px 0 0;font-size:13px;color:var(--mute);text-align:left;min-height:1.3em}
+.jptop{display:flex;gap:12px;align-items:center;margin:0 0 8px}.jptop>.javfig{flex:none;width:92px}.jptop>.javfig svg{width:92px;height:auto}
+.jptop>div:last-child{flex:1;min-width:0;text-align:left}.jptop .hint{text-align:left;margin:0 0 6px}
 body.jrep .reacts,body.jrep .status .rx{display:none!important}
 `;
 function montar() {
@@ -355,6 +374,10 @@ function montar() {
   <div class="row"><button class="btn" data-ja="ir-amigos">👥 Amigos</button><button class="btn pri" data-jx="cerrar">Cerrar</button></div></dialog>
 <dialog id="jPerfil"><h2 tabindex="-1" autofocus id="jPerfilT">Perfil</h2><div id="jPerfilBody"></div><p class="err" id="jPerfilErr" role="alert"></p>
   <div class="row"><button class="btn pri" data-jx="cerrar">Cerrar</button></div></dialog>
+<dialog id="jAvatar"><h2 tabindex="-1" autofocus>Mi avatar</h2><div class="javtop" id="jAvatarVista"></div>
+  <div id="jAvatarTabs" role="group" aria-label="Qué cambiar"></div><div id="jAvatarBody"></div>
+  <p id="jAvatarNota" aria-live="polite"></p><p class="err" id="jAvatarErr" role="alert"></p>
+  <div class="row"><button class="btn" data-jav="azar">🎲 Al azar</button><button class="btn" data-jx="cerrar">Cancelar</button><button class="btn pri" data-jav="guardar">Guardar</button></div></dialog>
 <div class="javisos" id="jAvisos" popover="manual" aria-live="polite"></div>
 <dialog id="jRanking"><h2>Ranking</h2><div id="jRankingBody"></div><p class="err" id="jRankingErr" role="alert"></p><div class="row"><button class="btn pri" data-jx="cerrar">Cerrar</button></div></dialog>
 <div class="jvisor" id="jVisor" hidden role="region" aria-label="Repetición">
@@ -377,6 +400,8 @@ function montar() {
     if (a) accion(a);
     const v = e.target.closest('[data-jv]');
     if (v) visorBoton(v.dataset.jv);
+    const av = e.target.closest('[data-jav]');
+    if (av) botonAvatar(av);
   });
   $('jVisorPos').addEventListener('input', e => ir(+e.target.value));
   document.addEventListener('keydown', e => {
@@ -420,7 +445,7 @@ function pintarCuenta() {
     $('jCuentaT').textContent = c.nombre;
     body.innerHTML = `<p style="margin-top:0">Entraste como <b>${esc(c.nombre)}</b>. Con tu nombre y contraseña entras desde cualquier celular, en Monstruos del Clóset y en Tercia.${nota}</p>`
       + (cuentaRota ? `<p class="err">${esc(cuentaRota)}</p>` : '');
-    row.innerHTML = `<button class="btn" data-ja="salir">Cerrar sesión</button><button class="btn" data-ja="perfil">📊 Mi perfil</button><button class="btn pri" data-jx="cerrar">Listo</button>`;
+    row.innerHTML = `<button class="btn" data-ja="salir">Cerrar sesión</button><button class="btn" data-ja="avatar">🧍 Mi avatar</button><button class="btn" data-ja="perfil">📊 Mi perfil</button><button class="btn pri" data-jx="cerrar">Listo</button>`;
     return;
   }
   if (c && !c.conClave && modoCuenta !== 'entrar-otra') {
@@ -443,6 +468,7 @@ async function accion(a) {
   const q = a.dataset.ja;
   if (['agregar', 'aceptar', 'rechazar', 'quitar', 'quitar-pregunta', 'quitar-no', 'unirme', 'invitar', 'borrar-aviso'].includes(q)) return accionAmigos(q, a);
   if (q === 'ir-amigos') { $('jBuzon').close(); abrirAmigos(); return; }
+  if (q === 'avatar') { if ($('jCuenta').open) $('jCuenta').close(); return abrirAvatar(); }
   if (q === 'rank-vista') { rankVista = a.dataset.v; return pintarRanking(); }
   if (['perfil', 'perfil-juego', 'perfil-agregar', 'perfil-aceptar'].includes(q)) {
     if (q === 'perfil' && $('jCuenta').open) $('jCuenta').close();
@@ -529,10 +555,11 @@ async function pintarRanking() {
   const seg = `<div class="seg" role="group" aria-label="Qué ranking">${vistas.map(([k, n]) => `<button aria-pressed="${k === rankVista}" data-ja="rank-vista" data-v="${k}">${esc(n)}</button>`).join('')}</div>`;
   body.innerHTML = seg + '<p class="hint">Cargando…</p>';
   const unete = c ? '' : '<p class="hint" style="text-align:left;margin:8px 0 0"><button class="jlink" data-ja="cuenta">Entra con tu jugador</button> para aparecer aquí.</p>';
-  const nombre = x => `<button class="jlink" data-ja="perfil" data-id="${esc(x.jugador)}">${esc(x.nombre)}</button>`;
+  const nombre = x => `${cabeza(x.jugador, x.nombre, 28)}<button class="jlink" data-ja="perfil" data-id="${esc(x.jugador)}">${esc(x.nombre)}</button>`;
   try {
     if (rankVista === 'victorias') {
       const r = await pedir('/rest/v1/rpc/ranking', { method: 'POST', body: { p_juego: J.juego } });
+      if (r && r.length) await avatares(r.map(x => x.jugador));
       if (!r || !r.length) { body.innerHTML = seg + '<p>Todavía no hay partidas en el ranking. ¡Juega una!</p>' + unete; return; }
       body.innerHTML = seg + `<table class="jtab"><thead><tr><th>#</th><th>Jugador</th><th class="n">Ganadas</th><th class="n">Jugadas</th><th class="n">En línea</th></tr></thead><tbody>${
         r.map((x, i) => `<tr class="${c && x.jugador === c.id ? 'yo' : ''}"><td>${i + 1}</td><td>${nombre(x)}</td><td class="n">${x.victorias}</td><td class="n">${x.partidas}</td><td class="n">${x.victorias_en_linea}</td></tr>`).join('')}</tbody></table>
@@ -541,6 +568,7 @@ async function pintarRanking() {
     }
     const p_temporada = rankVista === 'historico' ? 'historico' : rankVista === 'anterior' ? claveT(ant) : null;
     const r = await pedir('/rest/v1/rpc/ranking_elo', { method: 'POST', body: { p_juego: J.juego, p_temporada } });
+    if (r && r.length) await avatares(r.map(x => x.jugador));
     const titulo = rankVista === 'temporada' ? `Temporada ${nombreT(claveT(t))} · termina en ${diasRestantes()} ${diasRestantes() === 1 ? 'día' : 'días'}`
       : rankVista === 'anterior' ? `Temporada ${nombreT(claveT(ant))} · terminada` : 'Todas las temporadas juntas';
     const head = seg + `<p class="jsub">${esc(titulo)}</p>`;
@@ -558,6 +586,7 @@ function abrir(que, extra) {
   else if (que === 'amigos') abrirAmigos();
   else if (que === 'buzon') abrirBuzon();
   else if (que === 'perfil') abrirPerfil(extra);
+  else if (que === 'avatar') abrirAvatar();
 }
 
 /* ---------- visor de repeticiones ---------- */
@@ -756,7 +785,7 @@ async function pintarAmigos(recargar) {
   }
   if (recargar !== false) {
     if (!amigos.length) list.innerHTML = '<li><div><small>Cargando…</small></div></li>';
-    try { amigos = await pedir('/rest/v1/rpc/mis_amigos', { method: 'POST', body: {} }) || []; $('jAmigosErr').textContent = cuentaRota; }
+    try { amigos = await pedir('/rest/v1/rpc/mis_amigos', { method: 'POST', body: {} }) || []; $('jAmigosErr').textContent = cuentaRota; await avatares(amigos.map(a => a.jugador)); }
     catch (e) { $('jAmigosErr').textContent = e.message; }
   }
   if (!amigos.length) { list.innerHTML = '<li><div><small>Todavía no tienes amigos agregados. Escribe arriba el nombre del jugador de un amigo.</small></div></li>'; return; }
@@ -773,7 +802,7 @@ async function pintarAmigos(recargar) {
       : a.visto ? `Desconectado · ${hace(a.visto)}` : 'Desconectado';
     const unir = a.en_linea && a.sala && a.sala !== mia && JUEGOS[a.juego] ? `<button class="btn pri" data-ja="unirme" data-j="${esc(a.juego)}" data-s="${esc(a.sala)}">Unirme</button>` : '';
     const inv = mia && a.en_linea && a.sala !== mia ? `<button class="btn" data-ja="invitar" data-id="${id}" data-n="${n}">Invitar</button>` : '';
-    return `<li><span class="jdot${a.en_linea ? ' on' : ''}" title="${a.en_linea ? 'En línea' : 'Desconectado'}"></span><div><b><button class="jlink" data-ja="perfil" data-id="${id}">${n}</button></b><small>${donde}</small></div>
+    return `<li><span class="jdot${a.en_linea ? ' on' : ''}" title="${a.en_linea ? 'En línea' : 'Desconectado'}"></span>${cabeza(a.jugador, a.nombre, 36)}<div><b><button class="jlink" data-ja="perfil" data-id="${id}">${n}</button></b><small>${donde}</small></div>
       ${unir}${inv}<button class="btn" data-ja="quitar-pregunta" data-id="${id}" aria-label="Quitar a ${n}">✕</button></li>`;
   }).join('');
 }
@@ -943,7 +972,12 @@ function pintarPerfil() {
   const rivales = (e.rivales || []).map(r => `<li><div><button class="jlink" data-ja="perfil" data-id="${esc(r.jugador)}">${esc(r.nombre)}</button>
       <small>${r.partidas} ${r.partidas === 1 ? 'partida' : 'partidas'} juntos · ${quien} ${r.mias} – ${r.suyas} ${esc(r.nombre)}</small></div></li>`).join('');
   const L = logros(p), LJ = logrosDeJuego(perfilJuego, e.hazanas), R = resumenLogros(todosLosLogros(p));
-  body.innerHTML = `<p class="hint" style="text-align:left;margin:0 0 8px">Juega desde ${esc(desde)} · ${p.amigos | 0} ${p.amigos === 1 ? 'amigo' : 'amigos'} ${rel}</p>
+  const av = AV() ? avatarDePerfil(p) : null;
+  if (av && !yo) avCache.set(p.jugador, av);
+  body.innerHTML = `<div class="jptop">${av ? `<div class="javfig">${AV().dibujar(av)}</div>` : ''}<div>
+    ${av && av.ti ? `<small class="jtitulo" style="text-align:left;max-width:none">${esc(AV().titulo(av.ti, nombreT))}</small>` : ''}
+    <p class="hint">Juega desde ${esc(desde)} · ${p.amigos | 0} ${p.amigos === 1 ? 'amigo' : 'amigos'} ${rel}</p>
+    ${yo && av ? '<button class="btn" data-ja="avatar">🧍 Cambiar mi avatar</button>' : ''}</div></div>
     <div class="jpuntos" aria-label="Puntos y trofeos">
       <div><b>${R.puntos} G</b><small>puntos de logros</small></div>
       <div class="jtrofeos">${['x', 'o', 'p', 'b'].map(t => `<span title="${TROFEOS[t][1]}">${TROFEOS[t][0]} <b>${R[t]}</b></span>`).join('')}<small>${R.hechos} de ${R.total} logros</small></div>
@@ -1001,6 +1035,188 @@ async function accionPerfil(q, a) {
   finally { a.disabled = false; }
 }
 
+/* ---------- avatar ---------- */
+// La receta vive en este celular (compartida por los dos juegos) y en la cuenta (jugadores.avatar).
+// Los premios salen de los logros: al ver a otro jugador se quitan los que no ha ganado.
+const AVK = 'juegos-avatar';
+const AV = () => window.Avatar;
+const avCache = new Map();               // id del jugador -> receta (null si no tiene)
+function miAvatar() {
+  const x = leer(AVK), c = cuenta();
+  if (!x || !x.r) return null;
+  return !x.id || !c || x.id === c.id ? x.r : null;
+}
+function avatarDe(id, nombre) {
+  const c = cuenta();
+  if (c && id === c.id) { const m = miAvatar(); if (m) return m; }
+  const r = id && avCache.get(id);
+  return r || (AV() ? AV().deNombre(nombre || id || '') : null);
+}
+async function guardarAvatar(r) {
+  r = AV().normalizar(r);
+  const c = cuenta();
+  escribir(AVK, { id: c ? c.id : null, r });
+  if (c) avCache.set(c.id, r);
+  window.dispatchEvent(new CustomEvent('juegos-avatar'));
+  if (ON && c) await pedir('/rest/v1/jugadores?id=eq.' + c.id, { method: 'PATCH', body: { avatar: r }, prefer: 'return=minimal' });
+}
+// al entrar: el de la cuenta manda; si la cuenta no tiene y en este celular hay uno sin dueño (o suyo), se sube
+async function traerMiAvatar() {
+  const c = cuenta();
+  if (!ON || !c || !AV()) return;
+  try {
+    const r = await pedir('/rest/v1/jugadores?select=avatar&id=eq.' + c.id);
+    const srv = r && r[0] && r[0].avatar, x = leer(AVK);
+    if (srv) { const n = AV().normalizar(srv); avCache.set(c.id, n); escribir(AVK, { id: c.id, r: n }); window.dispatchEvent(new CustomEvent('juegos-avatar')); }
+    else if (x && x.r && (!x.id || x.id === c.id)) await guardarAvatar(x.r);
+  } catch (e) {}                         // sin la columna todavía (esquema viejo): queda en el celular
+}
+async function avatares(ids) {
+  if (!ON || !AV()) return;
+  const faltan = [...new Set(ids.filter(id => validUid(id) && !avCache.has(id)))];
+  if (!faltan.length) return;
+  try {
+    const r = await pedir('/rest/v1/rpc/avatares', { method: 'POST', auth: !!cuenta(), body: { p_ids: faltan.slice(0, 100) } }) || [];
+    for (const id of faltan) avCache.set(id, null);
+    for (const x of r) avCache.set(x.jugador, AV().normalizar(x.avatar));
+  } catch (e) {}
+}
+const cabeza = (id, nombre, tam = 32) => AV() ? `<span class="jcab" aria-hidden="true">${AV().dibujar(avatarDe(id, nombre), { cabeza: true, tam, quieto: true, borde: '#ffffff40' })}</span>` : '';
+// premios ganados según el perfil (el propio o el de otro)
+function premiosPerfil(p) {
+  if (!AV() || !p) return { premios: {}, titulos: [], de: {} };
+  const L = { g: logros(p) };
+  for (const k of Object.keys(JUEGOS)) L[k] = logrosDeJuego(k, p.juegos && p.juegos[k] && p.juegos[k].hazanas) || [];
+  const num = f => {
+    const [k, h] = f.split('.');
+    if (!h) return Object.values(p.juegos || {}).reduce((s, x) => s + ((x && x[k]) | 0), 0);
+    const g = p.juegos && p.juegos[k];
+    return g && g.hazanas ? g.hazanas[h] | 0 : 0;
+  };
+  const camp = [...new Set(Object.values(p.juegos || {}).flatMap(x => (x && x.elo && x.elo.pasadas) || []).filter(t => t.puesto === 1 && t.clasificados >= 2).map(t => t.temporada))];
+  return AV().premiosDe(L, num, camp);
+}
+const avatarDePerfil = p => { const P = premiosPerfil(p); return AV().soloGanado(p.avatar || (p.relacion === 'yo' && miAvatar()) || AV().deNombre(p.nombre), P.premios, P.titulos); };
+
+// editor
+const ed = { r: null, P: null, tab: 'Cuerpo', nota: '' };
+const RL = { al: ['Muy bajo', 'Bajo', 'Normal', 'Alto', 'Muy alto'], co: ['Delgada', 'Normal', 'Robusta'], nal: ['Más abajo', 'Abajo', 'En medio', 'Arriba', 'Más arriba'], nan: ['Chica', 'Normal', 'Grande'] };
+const TABS = ['Cuerpo', 'Cara', 'Ojos', 'Pelo', 'Maquillaje', 'Aretes', 'Ropa', 'Accesorios'];
+const SLOTS_ROPA = ['torso', 'piernas', 'traje', 'abrigo', 'calc', 'calz', 'manos', 'muneca', 'cuello', 'cara'];
+const SIN_FORMA = { botas: 1, fantasma: 1 };
+async function abrirAvatar() {
+  if (!AV()) return;
+  const c = cuenta();
+  ed.r = AV().normalizar(JSON.parse(JSON.stringify(miAvatar() || AV().deNombre(c ? c.nombre : (J.nombre && J.nombre()) || 'Yo'))));
+  ed.P = AV().premiosDe({}, () => 0); ed.tab = 'Cuerpo';
+  ed.nota = ON && c ? 'Cargando tus premios…' : 'Entra con tu jugador para ganar premios con tus logros y guardar tu avatar en tu cuenta.';
+  $('jAvatarErr').textContent = '';
+  pintarAvatar();
+  if (!$('jAvatar').open) $('jAvatar').showModal();
+  if (ON && c) {
+    try {
+      const p = await pedir('/rest/v1/rpc/perfil', { method: 'POST', body: { p_jugador: null } });
+      if (p) { ed.P = premiosPerfil(p); const n = Object.keys(ed.P.premios).length; ed.nota = n ? `Tienes ${n} ${n === 1 ? 'premio' : 'premios'} de tus logros.` : 'Gana logros para desbloquear premios.'; }
+    } catch (e) { ed.nota = 'No se pudieron cargar tus premios: ' + e.message; }
+    pintarAvatar();
+  }
+}
+function chip(on, data, texto, extra = '') { return `<button class="jchip" aria-pressed="${!!on}" ${data}${extra}>${texto}</button>`; }
+function muestras(lista, val, data, nada) {
+  return (nada ? `<button class="jsw nada" aria-pressed="${val < 0}" ${data} data-v="-1" aria-label="${esc(nada)}" title="${esc(nada)}">✕</button>` : '')
+    + lista.map((c, k) => `<button class="jsw" aria-pressed="${val === k}" ${data} data-v="${k}" style="background:${c}" aria-label="Color ${k + 1}"></button>`).join('');
+}
+function pintarAvatar() {
+  const A = AV(), r = ed.r, P = ed.P, body = $('jAvatarBody');
+  const vista = A.soloGanado(r, P.premios, P.titulos);
+  $('jAvatarVista').innerHTML = A.dibujar(vista) + `<div>${A.dibujar(vista, { cabeza: true, tam: 64, borde: '#ffc93c' })}${vista.ti ? `<small class="jtitulo">${esc(A.titulo(vista.ti, nombreT))}</small>` : ''}</div>`;
+  $('jAvatarTabs').innerHTML = TABS.map(t => `<button aria-pressed="${t === ed.tab}" data-jav="tab" data-t="${t}">${t}</button>`).join('');
+  let h = '';
+  if (ed.tab === 'Ropa' || ed.tab === 'Accesorios') {
+    const slots = ed.tab === 'Ropa' ? SLOTS_ROPA : A.SLOTS.map(s => s[0]).filter(s => !SLOTS_ROPA.includes(s));
+    for (const s of slots) {
+      const nom = A.SLOTS.find(x => x[0] === s)[1], ids = Object.keys(A.ITEMS).filter(id => A.ITEMS[id].slot === s);
+      const tiene = id => !A.ITEMS[id].t || P.premios[id] > 0;
+      ids.sort((a, b) => tiene(b) - tiene(a));
+      const sel = r.ro[s], requerido = s === 'torso' || s === 'piernas';
+      h += `<div class="javg"><b>${esc(nom)}</b><div class="javops">${requerido ? '' : chip(!sel, `data-jav="item" data-s="${s}" data-id=""`, 'Nada')}${ids.map(id => {
+        const it = A.ITEMS[id];
+        if (tiene(id)) return chip(sel && sel.id === id, `data-jav="item" data-s="${s}" data-id="${id}"`, (it.t ? '🏅 ' : '') + esc(it.n));
+        const d = P.de[id];
+        return `<button class="jchip lock" data-jav="lock" data-id="${id}" title="Se gana con «${esc(d ? d[1] : '')}»">🔒 ${esc(it.n)}<small>«${esc(d ? d[1] : '')}»${d && d[0] !== 'g' ? ' · ' + esc(JUEGOS[d[0]].nombre) : ''}</small></button>`;
+      }).join('')}</div>`;
+      if (sel) {
+        const it = A.ITEMS[sel.id];
+        if (A.FORMAS[s] && !SIN_FORMA[sel.id]) h += `<div class="javops sub">${A.FORMAS[s].map(([f, n]) => chip(sel.f === f, `data-jav="forma" data-s="${s}" data-v="${f}"`, esc(n))).join('')}</div>`;
+        if (it.c) h += `<div class="javops sub">${muestras(A.ROPA, sel.c, `data-jav="color" data-s="${s}"`)}</div>`;
+        const cr = A.CRECE[sel.id];
+        if (cr) h += `<div class="javops sub">${[1, 2, 3].map(n => (P.premios[sel.id] | 0) >= n ? chip((r.nv[sel.id] || P.premios[sel.id]) === n, `data-jav="nivel" data-id="${sel.id}" data-v="${n}"`, `Nivel ${n}`, ` title="${esc(it.niv[n - 1])}"`)
+          : `<button class="jchip lock" data-jav="lock" data-id="${sel.id}" data-n="${n}">🔒 Nivel ${n}<small>${cr.u[n - 1]} ${esc(cr.txt)}</small></button>`).join('')}</div>`;
+      }
+      h += '</div>';
+    }
+    if (ed.tab === 'Accesorios') {
+      const ts = P.titulos;
+      h += `<div class="javg"><b>Título</b><div class="javops">${chip(!r.ti, 'data-jav="titulo" data-v=""', 'Sin título')}${ts.map(t => chip(r.ti === t, `data-jav="titulo" data-v="${esc(t)}"`, esc(A.titulo(t, nombreT)))).join('')}
+        ${ts.length ? '' : '<small class="javnota">Los títulos se ganan con el platino de cada juego y al quedar campeón de una temporada.</small>'}</div></div>`;
+    }
+  } else {
+    for (const c of A.CAMPOS.filter(c => c.g === ed.tab)) {
+      const v = r[c.k], d = `data-jav="campo" data-k="${c.k}"`;
+      let ops = '';
+      if (c.o) ops = c.o.map(([x, n]) => chip(v === x, d + ` data-v="${esc(x)}"`, esc(n))).join('');
+      else if (c.col) ops = muestras(c.col, v, d, c.nada);
+      else if (c.r) { const L = RL[c.k]; for (let x = c.r[0]; x <= c.r[1]; x++) ops += chip(v === x, d + ` data-v="${x}"`, L ? L[x - c.r[0]] : String(x)); }
+      else ops = chip(!v, d + ' data-v="0"', 'No') + chip(v, d + ' data-v="1"', 'Sí');
+      h += `<div class="javg"><b>${esc(c.n)}</b><div class="javops">${ops}</div></div>`;
+    }
+  }
+  body.innerHTML = h;
+  $('jAvatarNota').textContent = ed.nota;
+}
+function botonAvatar(b) {
+  const A = AV(), r = ed.r, q = b.dataset.jav, v = b.dataset.v;
+  if (q === 'tab') { ed.tab = b.dataset.t; pintarAvatar(); $('jAvatarBody').scrollTop = 0; return; }
+  if (q === 'lock') {
+    const it = A.ITEMS[b.dataset.id], d = ed.P.de[b.dataset.id], cr = A.CRECE[b.dataset.id];
+    ed.nota = b.dataset.n ? `El nivel ${b.dataset.n} de «${it.n}» llega con ${cr.u[b.dataset.n - 1]} ${cr.txt}.`
+      : `«${it.n}» se gana con el logro «${d ? d[1] : ''}»${d && d[0] !== 'g' ? ' de ' + JUEGOS[d[0]].nombre : ''}.`;
+    $('jAvatarNota').textContent = ed.nota; return;
+  }
+  if (q === 'campo') {
+    const c = A.CAMPOS.find(x => x.k === b.dataset.k);
+    r[c.k] = c.o ? v : +v;
+  } else if (q === 'item') {
+    const s = b.dataset.s, id = b.dataset.id;
+    if (!id) delete r.ro[s];
+    else {
+      const prev = r.ro[s] || {}, it = A.ITEMS[id], q2 = { id };
+      if (A.FORMAS[s]) q2.f = prev.f || (r.cu === 'b' && s === 'piernas' ? 'falda' : A.FORMAS[s][0][0]);
+      if (it.c) q2.c = prev.c != null ? prev.c : 5;
+      r.ro[s] = q2;
+      if (A.CRECE[id] && ed.P.premios[id]) r.nv[id] = ed.P.premios[id];
+      // la prenda completa tapa a las de arriba y abajo y al revés
+      if (s === 'traje') ed.nota = 'El traje completo va encima de la ropa de arriba y de abajo.';
+    }
+  } else if (q === 'forma') r.ro[b.dataset.s].f = v;
+  else if (q === 'color') r.ro[b.dataset.s].c = +v;
+  else if (q === 'nivel') r.nv[b.dataset.id] = +v;
+  else if (q === 'titulo') r.ti = v;
+  else if (q === 'azar') {
+    const x = A.deNombre(String(Math.random()));
+    for (const c of A.CAMPOS) r[c.k] = x[c.k];
+    r.ro.torso = x.ro.torso; r.ro.piernas = x.ro.piernas;
+  } else if (q === 'guardar') {
+    b.disabled = true; $('jAvatarErr').textContent = '';
+    guardarAvatar(A.soloGanado(r, ed.P.premios, ed.P.titulos))
+      .then(() => { $('jAvatar').close(); if ($('jPerfil').open && perfil && perfil.relacion === 'yo') abrirPerfil(perfil.jugador); })
+      .catch(e => { $('jAvatarErr').textContent = 'Quedó guardado en este celular, pero no en tu cuenta: ' + e.message; })
+      .finally(() => { b.disabled = false; });
+    return;
+  }
+  pintarAvatar();
+}
+
 /* ---------- red para el juego en línea ---------- */
 // Servidores STUN/TURN de Cloudflare (por medio de cloudflare/turn-worker.js). Sin ellos, o si no
 // responden, PeerJS usa los suyos. Se piden antes de crear o unirse a una sala y se guardan un rato.
@@ -1034,7 +1250,7 @@ function init(o) {
   revisarCuenta().then(subirPendientes);
   window.addEventListener('online', subirPendientes);
   // el otro juego pudo entrar, salir o cambiar el jugador
-  window.addEventListener('storage', e => { if (e.key === SES) { ses = leer(SES); avisar(); } });
+  window.addEventListener('storage', e => { if (e.key === SES) { ses = leer(SES); avisar(); } if (e.key === AVK) window.dispatchEvent(new CustomEvent('juegos-avatar')); });
   // presencia: en línea mientras el juego está a la vista
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { programarLatido(); latir(false); } else { programarLatido(); latir(); }
@@ -1114,6 +1330,6 @@ const guia = (() => {
   return { mostrar, cerrar, get abierta() { return !!actual; } };
 })();
 
-window.Juegos = { init, configurado: ON, cuenta, guardar, hazanasGenerales, abrir, subirPendientes, validUid, prepararRed, opcionesPeer, cambiarNombre, presencia, guia,
+window.Juegos = { init, configurado: ON, cuenta, guardar, miAvatar, avatarDe, avatares, hazanasGenerales, abrir, subirPendientes, validUid, prepararRed, opcionesPeer, cambiarNombre, presencia, guia,
   visor: { abrir: abrirVisor, cerrar: cerrarVisor, get activo() { return visor.activo; } } };
 })();

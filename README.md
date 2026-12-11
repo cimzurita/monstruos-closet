@@ -15,6 +15,7 @@ instalable, sin compilación.
 | `engine.js` | Reglas de la partida y la computadora; no depende de la página |
 | `art.js` | Dibujos de los 11 monstruos (SVG propios) |
 | `tools/simular.js` | Simula miles de partidas entre computadoras y revisa las reglas y las repeticiones |
+| `avatar.js` | Avatar de cuerpo completo en SVG: dibujo por capas, opciones libres, catálogo de premios y sus niveles (el mismo archivo que en Tercia) |
 | `cuenta.js` | Jugadores, partidas guardadas, ranking, amigos en línea y visor de repeticiones (el mismo archivo que en Tercia) |
 | `supabase-config.js` | Dirección y llave pública del proyecto de Supabase (vacío = sin cuentas) |
 | `voz.js` | Chat de voz en las salas: micrófono abierto con botón para silenciarse y para dejar de oír a otros (el mismo archivo que en Tercia) |
@@ -109,6 +110,18 @@ Con Supabase configurado, además:
   olvidadiza a 1 luna, con consejos que salen en el momento justo y marcan lo que explican (`Juegos.guia`
   de `cuenta.js`, el mismo en Tercia). La mesa espera mientras hay un consejo abierto, no se guarda ni
   cuenta para el ranking y se puede saltar. Al terminarlo el botón queda como «🎓 Tutorial».
+- **Avatar:** «🧍 Mi avatar» en tu jugador y en tu perfil. Es de cuerpo completo, con dos cuerpos base y
+  todo libre: altura, complexión, 12 tonos de piel, cara, orejas, nariz (forma, altura y tamaño), boca,
+  pecas, lunar, cicatriz, ojeras, rubor, forma y color de cada ojo, pestañas, cejas, 12 peinados con
+  color y mechas, barba, maquillaje, hasta 3 aretes por oreja, piercings, tatuajes y ropa básica de colores.
+  Cada prenda tiene su pareja (playera o blusa, pantalón o falda, traje o vestido, chamarra o torera)
+  y se usa con cualquier cuerpo. Cada logro da un premio que se ve según su trofeo (bronce sencillo, plata
+  con dibujo, oro con brillo, platino animado); la Corona del Rey Sombra, la Lamparita, «¡Gané!» y el 7
+  de Tercia crecen en 3 niveles. Lo que falta por ganar sale con candado y dice qué logro lo da.
+  La receta se guarda en el celular (compartida por los dos juegos) y en la cuenta (`jugadores.avatar`).
+  Al ver el perfil de otro se quitan los premios que no ha ganado. La cabeza del avatar sustituye a la
+  carita en la mesa, la sala, la ronda, el final, el ranking y los amigos; las computadoras tienen uno
+  fijo según su nombre. Las animaciones se detienen con «reducir movimiento» del sistema.
 
 Lo que no protege todavía: el anfitrión registra el resultado, así que alguien que modifique la página
 podría inventar victorias. Para evitarlo, una función en el servidor puede repetir la partida con
