@@ -7,14 +7,14 @@
 const CFG = window.JUEGOS_SUPABASE || {};
 const ON = !!(CFG.url && CFG.key);
 const BASE = ON ? String(CFG.url).replace(/\/+$/, '') : '';
-const SES = 'juegos-sesion';            // compartida por los dos juegos (mismo sitio en GitHub Pages)
+const SES = 'juegos-sesion';            // compartida por los juegos (mismo sitio en GitHub Pages)
 const MAX_LOCAL = 30;
 // cada nombre se vuelve un correo interno (nunca se manda nada a esa dirección)
 const DOMINIO = 'jugadores.cimzurita.github.io';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 let J = null;                            // opciones del juego: {juego, verRepeticion, alCambiar, boton, botonAmigos, botonBuzon, nombre, modo, sala, unirse}
 // los juegos que comparten jugadores y amigos; «ruta» es su carpeta en GitHub Pages
-const JUEGOS = { monstruos: { nombre: 'Monstruos del Clóset', ruta: 'monstruos-closet' }, tercia: { nombre: 'Tercia', ruta: 'tercia' } };
+const JUEGOS = { monstruos: { nombre: 'Monstruos del Clóset', ruta: 'monstruos-closet' }, tercia: { nombre: 'Tercia', ruta: 'tercia' }, tuercas: { nombre: 'Tuercas', ruta: 'tuercas' } };
 let ses = leer(SES);
 let refreshing = null;
 let cuentaRota = '';                     // la sesión no corresponde a ningún jugador y no se pudo reparar
@@ -635,7 +635,7 @@ function cerrarVisor(sinAviso) {
 
 /* ---------- amigos y quién está en línea ---------- */
 // Mientras el juego está a la vista, cada 45 s se avisa al servidor que sigo aquí y en qué sala estoy.
-// Un amigo se ve «en línea» hasta 90 s después de su último latido. Los amigos sirven en los dos juegos.
+// Un amigo se ve «en línea» hasta 90 s después de su último latido. Los amigos sirven en todos los juegos.
 const LATIDO = 45000;
 let latidoT = null, latiendo = false, otraVez = false, presT = null, resumen = null;
 let amigosT = null, amigos = [], quitarId = null;
@@ -859,7 +859,7 @@ function abrirAmigos() {
 }
 
 /* ---------- perfil y estadísticas ---------- */
-// Logros: se calculan con las estadísticas de los dos juegos.
+// Logros: se calculan con las estadísticas de todos los juegos.
 // [ícono, nombre, qué pide, valor, meta, puntos (como en Xbox), trofeo (b bronce, p plata, o oro, x platino, como en PlayStation)]
 // Los logros solo cuentan partidas sin la computadora: salen de «logros» de cada juego (el servidor ya
 // quitó esas partidas). Sin ese dato (esquema viejo) no se gana ninguno.
@@ -881,7 +881,7 @@ function logros(p) {
     ['⚡', 'Imparable', 'Gana 5 seguidas', max('mejor_racha'), 5, 40, 'o'],
     ['🌐', 'Con amigos', 'Gana una partida en línea', suma('victorias_en_linea'), 1, 15, 'b'],
     ['🎲', 'Cien partidas', 'Juega 100 partidas', suma('partidas'), 100, 30, 'p'],
-    ['🃏', 'De todo', 'Juega Monstruos del Clóset y Tercia', g.filter(x => x.partidas > 0).length, 2, 10, 'b'],
+    ['🃏', 'De todo', 'Juega al menos dos de los juegos', g.filter(x => x.partidas > 0).length, 2, 10, 'b'],
     ['🤝', 'Buena compañía', 'Ten 3 amigos', p.amigos | 0, 3, 15, 'b'],
     ['🌙', 'Nocturno', 'Gana una partida entre las 12 y las 5 de la mañana', haz('noct'), 1, 10, 'b'],
     ['🧱', 'Remontada', 'Gana una partida en la que llegaste a ir último', haz('remonta'), 1, 40, 'o'],
@@ -930,7 +930,21 @@ const LOGROS_JUEGO = {
       ['🗂️', 'Coleccionista', 'Junta una tercia de cada número, del 1 al 12', numeros, 12, 60, 'o'],
       ['😬', 'Tan cerca', 'Pierde la partida teniendo dos tercias', h.cerca | 0, 1, 10, 'b']
     ];
-  }
+  },
+  tuercas: h => [
+    ['🔩', 'Chatarrero', 'Tumba una pieza de otro robot', h.tumba | 0, 1, 10, 'b'],
+    ['💥', 'Desarmador', 'Tumba 25 piezas de otros robots', h.tumba | 0, 25, 40, 'o'],
+    ['🛡️', 'Acorazado', 'Blinda una pieza con dos aceites', h.blinda | 0, 1, 10, 'b'],
+    ['🧲', 'Atracción fatal', 'Llévate una pieza con el Imán', h.iman | 0, 1, 10, 'b'],
+    ['🔄', 'Trueque', 'Cambia una pieza con el Intercambio', h.cambio | 0, 1, 10, 'b'],
+    ['⚡', 'Corto circuito', 'Pasa tu óxido a otro robot con el Cortocircuito', h.corto | 0, 1, 15, 'p'],
+    ['🌩️', 'Tormenta perfecta', 'Desata la Tormenta eléctrica', h.tormenta | 0, 1, 10, 'b'],
+    ['✨', 'Recién pulido', 'Gana sin que tu robot se oxide nunca', h.limpio | 0, 1, 40, 'o'],
+    ['🏰', 'Fortaleza', 'Gana con dos piezas blindadas', h.blindado | 0, 1, 25, 'p'],
+    ['🟣', 'Pieza comodín', 'Gana con la pieza universal en tu robot', h.universal | 0, 1, 15, 'p'],
+    ['🚀', 'Ensamblado exprés', 'Gana en tus primeros 6 turnos', h.rapido | 0, 1, 30, 'o'],
+    ['🎯', 'Golpe final', 'Gana jugando una carta que no sea pieza', h.remata | 0, 1, 20, 'p']
+  ]
 };
 const TROFEOS = { b: ['🥉', 'Bronce'], p: ['🥈', 'Plata'], o: ['🥇', 'Oro'], x: ['💎', 'Platino'] };
 // el platino de un juego se gana al completar todos sus logros (no da puntos, como en PlayStation)
@@ -1040,7 +1054,7 @@ async function accionPerfil(q, a) {
 }
 
 /* ---------- avatar ---------- */
-// La receta vive en este celular (compartida por los dos juegos) y en la cuenta (jugadores.avatar).
+// La receta vive en este celular (compartida por los juegos) y en la cuenta (jugadores.avatar).
 // Los premios salen de los logros: al ver a otro jugador se quitan los que no ha ganado.
 const AVK = 'juegos-avatar';
 const AV = () => window.Avatar;

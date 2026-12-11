@@ -1,5 +1,5 @@
--- Jugadores, partidas, ranking, Elo por temporadas y amigos de Monstruos del Clóset y Tercia.
--- Un solo proyecto de Supabase sirve a los dos juegos. Se ejecuta completo en SQL Editor;
+-- Jugadores, partidas, ranking, Elo por temporadas y amigos de Monstruos del Clóset, Tercia y Tuercas.
+-- Un solo proyecto de Supabase sirve a los tres juegos. Se ejecuta completo en SQL Editor;
 -- se puede volver a ejecutar sin perder datos (también actualiza una instalación anterior).
 -- En Authentication → Sign In / Providers: «Allow anonymous sign-ins» activado y, en Email,
 -- «Confirm email» desactivado (las cuentas usan nombre y contraseña, no un correo real).
@@ -22,7 +22,7 @@ alter table public.jugadores add constraint jugadores_avatar_valido
 -- para volver a jugarla paso a paso: el reparto (o la semilla) y la lista de jugadas.
 create table if not exists public.partidas (
   id uuid primary key default gen_random_uuid(),
-  juego text not null check (juego in ('monstruos', 'tercia')),
+  juego text not null check (juego in ('monstruos', 'tercia', 'tuercas')),
   clave text not null check (char_length(clave) between 4 and 40),
   registro uuid not null default auth.uid() references public.jugadores(id) on delete cascade,
   jugada timestamptz not null,
@@ -210,7 +210,7 @@ create table if not exists public.presencia (
   jugador uuid primary key references public.jugadores(id) on delete cascade,
   visto timestamptz not null default now(),
   activo boolean not null default true,
-  juego text check (juego in ('monstruos', 'tercia')),
+  juego text check (juego in ('monstruos', 'tercia', 'tuercas')),
   sala text check (sala ~ '^[A-Z]{4}$')
 );
 
@@ -234,7 +234,7 @@ create table if not exists public.avisos (
   para uuid not null references public.jugadores(id) on delete cascade,
   de uuid not null references public.jugadores(id) on delete cascade,
   tipo text not null check (tipo in ('solicitud', 'aceptada', 'invitacion')),
-  juego text check (juego in ('monstruos', 'tercia')),
+  juego text check (juego in ('monstruos', 'tercia', 'tuercas')),
   sala text check (sala ~ '^[A-Z]{4}$'),
   creada timestamptz not null default now(),
   entregado boolean not null default false,
@@ -243,6 +243,23 @@ create table if not exists public.avisos (
 create unique index if not exists avisos_pareja_tipo on public.avisos (para, de, tipo);
 -- la primera versión de los amigos entregaba las invitaciones en otra tabla; ahora van en el buzón
 drop table if exists public.invitaciones;
+
+-- Los juegos que acepta el servidor. En una instalación anterior las tablas ya existen con la lista vieja:
+-- se quita la restricción de «juego» que tengan (sea cual sea su nombre) y se pone la de ahora.
+do $$
+declare
+  t text;
+  c record;
+begin
+  foreach t in array array['partidas', 'presencia', 'avisos'] loop
+    for c in select conname from pg_constraint
+              where conrelid = ('public.' || t)::regclass and contype = 'c' and pg_get_constraintdef(oid) like '%juego%'
+    loop
+      execute format('alter table public.%I drop constraint %I', t, c.conname);
+    end loop;
+    execute format('alter table public.%I add constraint %I check (juego in (%L, %L, %L))', t, t || '_juego_valido', 'monstruos', 'tercia', 'tuercas');
+  end loop;
+end $$;
 
 alter table public.presencia enable row level security;
 alter table public.amistades enable row level security;
@@ -278,7 +295,7 @@ declare
   nuevos jsonb;
 begin
   if yo is null or not exists (select 1 from jugadores where id = yo) then return null; end if;
-  if p_juego not in ('monstruos', 'tercia') then p_juego := null; end if;
+  if p_juego not in ('monstruos', 'tercia', 'tuercas') then p_juego := null; end if;
   if s !~ '^[A-Z]{4}$' then s := null; end if;
   insert into presencia (jugador, visto, activo, juego, sala)
   values (yo, now(), coalesce(p_activo, true), p_juego, s)
@@ -396,7 +413,7 @@ declare
   yo uuid := auth.uid();
   s text := upper(btrim(coalesce(p_sala, '')));
 begin
-  if yo is null or not es_amigo(yo, p_jugador) or p_juego not in ('monstruos', 'tercia') or s !~ '^[A-Z]{4}$' then return false; end if;
+  if yo is null or not es_amigo(yo, p_jugador) or p_juego not in ('monstruos', 'tercia', 'tuercas') or s !~ '^[A-Z]{4}$' then return false; end if;
   if exists (select 1 from avisos where de = yo and para = p_jugador and tipo = 'invitacion' and creada > now() - interval '15 seconds') then return false; end if;
   perform dejar_aviso(p_jugador, yo, 'invitacion', p_juego, s);
   return true;
@@ -652,7 +669,8 @@ returns jsonb language sql stable security definer set search_path = public as $
                      when exists (select 1 from amistades a where a.para = auth.uid() and a.de = j.id) then 'recibida'
                      else 'ninguna' end,
     'juegos', jsonb_build_object('monstruos', estadisticas(j.id, 'monstruos') || jsonb_build_object('elo', elo_jugador(j.id, 'monstruos')),
-                                 'tercia', estadisticas(j.id, 'tercia') || jsonb_build_object('elo', elo_jugador(j.id, 'tercia'))))
+                                 'tercia', estadisticas(j.id, 'tercia') || jsonb_build_object('elo', elo_jugador(j.id, 'tercia')),
+                                 'tuercas', estadisticas(j.id, 'tuercas') || jsonb_build_object('elo', elo_jugador(j.id, 'tuercas'))))
     from jugadores j
    where j.id = coalesce(p_jugador, auth.uid());
 $$;
