@@ -1,4 +1,4 @@
-// Jugadores, partidas guardadas, ranking y visor de repeticiones.
+// Jugadores, partidas guardadas, ranking, amigos en línea y visor de repeticiones.
 // El mismo archivo sirve a Monstruos del Clóset y a Tercia: cópialo igual en los dos repositorios.
 // Usa Supabase por su API REST (sin librería). Sin supabase-config.js las partidas se guardan
 // solo en este celular y las repeticiones funcionan igual.
@@ -12,7 +12,9 @@ const MAX_LOCAL = 30;
 // cada nombre se vuelve un correo interno (nunca se manda nada a esa dirección)
 const DOMINIO = 'jugadores.cimzurita.github.io';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-let J = null;                            // opciones del juego: {juego, verRepeticion, alCambiar, boton, nombre, modo}
+let J = null;                            // opciones del juego: {juego, verRepeticion, alCambiar, boton, botonAmigos, nombre, modo, sala, unirse}
+// los juegos que comparten jugadores y amigos; «ruta» es su carpeta en GitHub Pages
+const JUEGOS = { monstruos: { nombre: 'Monstruos del Clóset', ruta: 'monstruos-closet' }, tercia: { nombre: 'Tercia', ruta: 'tercia' } };
 let ses = leer(SES);
 let refreshing = null;
 
@@ -41,7 +43,7 @@ async function pedir(path, o = {}) {
   if (o.auth !== false && (o.auth === true || ses)) h.Authorization = 'Bearer ' + await token();
   if (o.prefer) h.Prefer = o.prefer;
   let r;
-  try { r = await fetch(BASE + path, { method: o.method || 'GET', headers: h, body: o.body === undefined ? undefined : JSON.stringify(o.body) }); }
+  try { r = await fetch(BASE + path, { method: o.method || 'GET', headers: h, keepalive: !!o.keepalive, body: o.body === undefined ? undefined : JSON.stringify(o.body) }); }
   catch (e) { throw new Error('Sin conexión con el servidor.'); }
   const txt = await r.text();
   let data = null; try { data = txt ? JSON.parse(txt) : null; } catch (e) {}
@@ -81,7 +83,12 @@ async function correoDe(nombre) {
 }
 function revisarClave(c) { if (String(c || '').length < 6) throw new Error('La contraseña debe tener al menos 6 letras o números.'); return String(c); }
 function cuenta() { return ses && ses.id && ses.nombre ? { id: ses.id, nombre: ses.nombre, conClave: !ses.anonimo } : null; }
-function avisar() { pintarBoton(); if (J && J.alCambiar) J.alCambiar(cuenta()); }
+function avisar() {
+  pintarBoton();
+  if (!cuenta()) resumen = null;
+  pintarBotonAmigos(); programarLatido(); presencia();
+  if (J && J.alCambiar) J.alCambiar(cuenta());
+}
 async function nombreDisponible(nombre) { return await pedir('/rest/v1/rpc/nombre_disponible', { method: 'POST', auth: false, body: { p_nombre: nombre } }); }
 async function cargarNombre() {
   const r = await pedir('/rest/v1/jugadores?select=nombre&id=eq.' + ses.id);
@@ -135,7 +142,9 @@ async function entrar(nombre, clave) {
   return cuenta();
 }
 async function salir() {
+  await latir(false);
   try { if (ses) await pedir('/auth/v1/logout', { method: 'POST' }); } catch (e) {}
+  amigos = [];
   ses = null; escribir(SES, null); avisar();
 }
 async function cambiarNombre(nombre) {
@@ -249,6 +258,15 @@ const CSS = `
 .jvisor .btn{min-height:42px;padding:0 12px}
 .jvisor input[type=range]{flex:1;min-width:120px;max-width:520px;accent-color:var(--acc)}
 .jvisor .pos{font-variant-numeric:tabular-nums;color:var(--mute);font-size:13px;min-width:74px;text-align:center}
+.jdot{flex:none;width:12px;height:12px;border-radius:50%;background:#ffffff33}
+.jdot.on{background:var(--good);box-shadow:0 0 0 3px #5fd39a40}
+.jbadge{display:inline-block;font-size:12px;font-weight:800;line-height:1.5;padding:0 7px;border-radius:99px;background:var(--bad,#ff6b5b);color:#fff;margin-left:4px;vertical-align:middle}
+.jbadge.on{background:var(--good);color:#06200f}
+.javisos{position:fixed;top:max(10px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:30;display:flex;flex-direction:column;gap:8px;width:min(94vw,460px)}
+.javiso{display:flex;flex-direction:column;gap:8px;padding:12px 14px;border-radius:14px;background:#221c2b;border:2px solid var(--acc);box-shadow:0 8px 24px #000a;color:var(--ink)}
+.javiso .row{margin:0;gap:6px;justify-content:flex-end}
+#jAmigosForm{margin-bottom:10px}
+.jlist .btn.danger{background:var(--bad,#ff6b5b);border-color:var(--bad,#ff6b5b);color:#fff}
 body.jrep{padding-bottom:120px}
 body.jrep .reacts,body.jrep .status .rx{display:none!important}
 `;
@@ -258,6 +276,12 @@ function montar() {
   div.innerHTML = `
 <dialog id="jCuenta"><h2 id="jCuentaT">Tu jugador</h2><div id="jCuentaBody"></div><p class="err" id="jCuentaErr" role="alert"></p><div class="row" id="jCuentaRow"></div></dialog>
 <dialog id="jPartidas"><h2>Mis partidas</h2><p class="hint" id="jPartidasNota" style="text-align:left;margin:0 0 8px"></p><ul class="jlist" id="jPartidasList"></ul><p class="err" id="jPartidasErr" role="alert"></p><div class="row"><button class="btn pri" data-jx="cerrar">Cerrar</button></div></dialog>
+<dialog id="jAmigos"><h2>Amigos</h2>
+  <div class="opts" id="jAmigosForm"><div><b>Agregar amigo</b><div style="display:flex;gap:8px;margin-top:6px"><input class="txt" id="jAmigoNombre" maxlength="16" autocomplete="off" autocapitalize="words" spellcheck="false" placeholder="Nombre de su jugador" aria-label="Nombre del jugador de tu amigo"><button class="btn pri" data-ja="agregar">Agregar</button></div><small id="jAmigoNota" aria-live="polite"></small></div></div>
+  <ul class="jlist" id="jAmigosList"></ul><p class="err" id="jAmigosErr" role="alert"></p>
+  <p class="hint" style="text-align:left;margin:8px 0 0">Tus amigos son los mismos en Monstruos del Clóset y en Tercia. Si están en una sala, puedes unirte desde aquí.</p>
+  <div class="row"><button class="btn pri" data-jx="cerrar">Cerrar</button></div></dialog>
+<div class="javisos" id="jAvisos" aria-live="polite"></div>
 <dialog id="jRanking"><h2>Ranking</h2><div id="jRankingBody"></div><p class="err" id="jRankingErr" role="alert"></p><div class="row"><button class="btn pri" data-jx="cerrar">Cerrar</button></div></dialog>
 <div class="jvisor" id="jVisor" hidden role="region" aria-label="Repetición">
   <div class="cap" id="jVisorCap" aria-live="polite"></div>
@@ -286,6 +310,10 @@ function montar() {
     if (e.key === 'ArrowRight') { e.preventDefault(); ir(visor.k + 1); }
     else if (e.key === 'ArrowLeft') { e.preventDefault(); ir(visor.k - 1); }
   });
+  $('jAmigos').addEventListener('keydown', e => {
+    if (e.key === 'Enter' && e.target.id === 'jAmigoNombre') { e.preventDefault(); $('jAmigos').querySelector('[data-ja=agregar]').click(); }
+  });
+  $('jAmigos').addEventListener('close', () => { clearInterval(amigosT); amigosT = null; });
   $('jCuenta').addEventListener('keydown', e => {
     if (e.key !== 'Enter' || !/jNombre|jClave/.test(e.target.id)) return;
     e.preventDefault(); const b = $('jCuentaRow').querySelector('.btn.pri[data-ja]'); if (b) b.click();
@@ -334,6 +362,7 @@ function pintarCuenta() {
 }
 async function accion(a) {
   const q = a.dataset.ja;
+  if (['agregar', 'aceptar', 'rechazar', 'quitar', 'quitar-pregunta', 'quitar-no', 'unirme', 'invitar'].includes(q)) return accionAmigos(q, a);
   if (q === 'modo') { modoCuenta = a.dataset.m; pintarCuenta(); const f = $('jNombre') || $('jClave'); if (f) f.focus(); return; }
   if (['crear', 'entrar', 'proteger', 'salir'].includes(q)) {
     a.disabled = true; $('jCuentaErr').textContent = '';
@@ -358,7 +387,7 @@ async function accion(a) {
       J.verRepeticion(rep, { asiento: Math.max(0, miAsiento(p)), partida: p });
     } catch (e) { $('jPartidasErr').textContent = e.message; }
     finally { a.disabled = false; }
-  } else if (q === 'cuenta') { $('jPartidas').close(); $('jRanking').close(); abrir('cuenta'); }
+  } else if (q === 'cuenta') { $('jPartidas').close(); $('jRanking').close(); $('jAmigos').close(); abrir('cuenta'); }
 }
 let listaActual = [];
 function fecha(s) {
@@ -404,6 +433,7 @@ function abrir(que) {
   if (que === 'cuenta') { modoCuenta = 'entrar'; pintarCuenta(); $('jCuenta').showModal(); }
   else if (que === 'partidas') { $('jPartidas').showModal(); subirPendientes().finally(pintarPartidas); }
   else if (que === 'ranking') { $('jRanking').showModal(); subirPendientes().finally(pintarRanking); }
+  else if (que === 'amigos') abrirAmigos();
 }
 
 /* ---------- visor de repeticiones ---------- */
@@ -450,6 +480,145 @@ function cerrarVisor(sinAviso) {
   if (!sinAviso && o && o.cerrar) o.cerrar();
 }
 
+/* ---------- amigos y quién está en línea ---------- */
+// Mientras el juego está a la vista, cada 45 s se avisa al servidor que sigo aquí y en qué sala estoy.
+// Un amigo se ve «en línea» hasta 90 s después de su último latido. Los amigos sirven en los dos juegos.
+const LATIDO = 45000;
+let latidoT = null, latiendo = false, otraVez = false, presT = null, resumen = null;
+let amigosT = null, amigos = [], quitarId = null;
+function urlJuego(juego, sala) {
+  const u = new URL('../' + JUEGOS[juego].ruta + '/', location.href);
+  if (sala) u.searchParams.set('sala', sala);
+  return u.href;
+}
+function salaActual() { try { const s = J && J.sala && J.sala(); return typeof s === 'string' && /^[A-Z]{4}$/.test(s) ? s : null; } catch (e) { return null; } }
+async function latir(activo) {
+  if (!ON || !cuenta() || !J) return;
+  const fuera = activo === false;
+  if (!fuera && latiendo) { otraVez = true; return; }
+  if (!fuera) latiendo = true;
+  try {
+    const r = await pedir('/rest/v1/rpc/latido', { method: 'POST', keepalive: fuera, body: { p_juego: J.juego, p_sala: fuera ? null : salaActual(), p_activo: !fuera } });
+    if (r && !fuera) { resumen = r; pintarBotonAmigos(); (r.invitaciones || []).forEach(avisoInvitacion); }
+  } catch (e) {}
+  finally { if (!fuera) { latiendo = false; if (otraVez) { otraVez = false; latir(); } } }
+}
+function programarLatido() {
+  clearInterval(latidoT); latidoT = null;
+  if (ON && cuenta() && !document.hidden) latidoT = setInterval(() => latir(), LATIDO);
+}
+// el juego la llama cuando entra o sale de una sala
+function presencia() { clearTimeout(presT); presT = setTimeout(() => latir(), 400); }
+function pintarBotonAmigos() {
+  const b = J && J.botonAmigos && $(J.botonAmigos);
+  if (!b) return;
+  const r = cuenta() && resumen, n = r ? r.en_linea | 0 : 0, s = r ? r.solicitudes | 0 : 0;
+  b.innerHTML = '👥 Amigos' + (n ? ` <span class="jbadge on">${n} en línea</span>` : '') + (s ? ` <span class="jbadge">${s} ${s === 1 ? 'solicitud' : 'solicitudes'}</span>` : '');
+}
+function avisoInvitacion(x) {
+  if (!x || !JUEGOS[x.juego] || !/^[A-Z]{4}$/.test(x.sala || '') || salaActual() === x.sala) return;
+  const d = document.createElement('div');
+  d.className = 'javiso'; d.setAttribute('role', 'alert');
+  d.innerHTML = `<span>🎲 <b>${esc(x.de)}</b> te invita a su sala de ${esc(JUEGOS[x.juego].nombre)}.</span><span class="row"><button class="btn" data-jw="no">Ahora no</button><button class="btn pri" data-jw="si">Unirme</button></span>`;
+  d.querySelector('[data-jw=si]').onclick = () => { d.remove(); unirseA(x.juego, x.sala); };
+  d.querySelector('[data-jw=no]').onclick = () => d.remove();
+  $('jAvisos').append(d);
+  setTimeout(() => d.remove(), 90000);
+}
+function unirseA(juego, sala) {
+  if (!JUEGOS[juego] || !/^[A-Z]{4}$/.test(sala || '')) return;
+  if ($('jAmigos').open) $('jAmigos').close();
+  if (juego === J.juego && J.unirse) { J.unirse(sala); return; }
+  if (salaActual() && !confirm(`Saldrás de tu sala para abrir ${JUEGOS[juego].nombre}. ¿Continuar?`)) return;
+  location.href = urlJuego(juego, sala);
+}
+function hace(s) {
+  const m = Math.round((Date.now() - new Date(s)) / 60000);
+  if (!(m >= 0)) return '';
+  if (m < 2) return 'hace un momento';
+  if (m < 60) return `hace ${m} min`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `hace ${h} h`;
+  const d = Math.round(h / 24);
+  return d === 1 ? 'ayer' : d < 30 ? `hace ${d} días` : 'hace más de un mes';
+}
+async function pintarAmigos(recargar) {
+  const c = cuenta(), list = $('jAmigosList');
+  $('jAmigosForm').hidden = !(ON && c);
+  if (!ON || !c) {
+    list.innerHTML = `<li><div>${!ON ? 'Los amigos necesitan las cuentas, que todavía no están configuradas en este juego.'
+      : 'Para agregar amigos y ver quién está en línea, <button class="jlink" data-ja="cuenta">entra con tu jugador</button>.'}</div></li>`;
+    return;
+  }
+  if (recargar !== false) {
+    if (!amigos.length) list.innerHTML = '<li><div><small>Cargando…</small></div></li>';
+    try { amigos = await pedir('/rest/v1/rpc/mis_amigos', { method: 'POST', body: {} }) || []; $('jAmigosErr').textContent = ''; }
+    catch (e) { $('jAmigosErr').textContent = e.message; }
+  }
+  if (!amigos.length) { list.innerHTML = '<li><div><small>Todavía no tienes amigos agregados. Escribe arriba el nombre del jugador de un amigo.</small></div></li>'; return; }
+  const mia = salaActual();
+  list.innerHTML = amigos.map(a => {
+    const id = esc(a.jugador), n = esc(a.nombre);
+    if (a.relacion === 'recibida') return `<li><span class="jdot"></span><div><b>${n}</b><small>Quiere ser tu amigo</small></div>
+      <button class="btn" data-ja="rechazar" data-id="${id}">Rechazar</button><button class="btn pri" data-ja="aceptar" data-id="${id}">Aceptar</button></li>`;
+    if (a.relacion === 'enviada') return `<li><span class="jdot"></span><div><b>${n}</b><small>Solicitud enviada</small></div>
+      <button class="btn" data-ja="quitar" data-id="${id}">Cancelar</button></li>`;
+    if (quitarId === a.jugador) return `<li><span class="jdot${a.en_linea ? ' on' : ''}"></span><div><b>¿Quitar a ${n}?</b><small>Dejarán de ver si el otro está en línea.</small></div>
+      <button class="btn" data-ja="quitar-no">No</button><button class="btn danger" data-ja="quitar" data-id="${id}">Sí, quitar</button></li>`;
+    const donde = a.en_linea ? `En ${esc(JUEGOS[a.juego] ? JUEGOS[a.juego].nombre : 'línea')}${a.sala ? ' · sala ' + esc(a.sala) : ''}`
+      : a.visto ? `Desconectado · ${hace(a.visto)}` : 'Desconectado';
+    const unir = a.en_linea && a.sala && a.sala !== mia && JUEGOS[a.juego] ? `<button class="btn pri" data-ja="unirme" data-j="${esc(a.juego)}" data-s="${esc(a.sala)}">Unirme</button>` : '';
+    const inv = mia && a.en_linea && a.sala !== mia ? `<button class="btn" data-ja="invitar" data-id="${id}" data-n="${n}">Invitar</button>` : '';
+    return `<li><span class="jdot${a.en_linea ? ' on' : ''}" title="${a.en_linea ? 'En línea' : 'Desconectado'}"></span><div><b>${n}</b><small>${donde}</small></div>
+      ${unir}${inv}<button class="btn" data-ja="quitar-pregunta" data-id="${id}" aria-label="Quitar a ${n}">✕</button></li>`;
+  }).join('');
+}
+const RESP_AMISTAD = {
+  enviada: n => `Listo: ${n} verá tu solicitud la próxima vez que abra uno de los juegos.`,
+  aceptada: n => `Ya son amigos: ${n} también te había mandado solicitud.`,
+  ya_amigos: n => `${n} ya es tu amigo.`,
+  pendiente: n => `Ya hay una solicitud pendiente con ${n}.`,
+  no_existe: () => 'No hay ningún jugador con ese nombre. Revisa cómo lo escribió tu amigo.',
+  tu_mismo: () => 'Ese nombre es el tuyo.',
+  limite: () => 'Tienes muchas solicitudes sin respuesta. Espera a que te contesten.'
+};
+async function accionAmigos(q, a) {
+  const id = validUid(a.dataset.id);
+  $('jAmigosErr').textContent = '';
+  if (q === 'quitar-pregunta') { quitarId = id; return pintarAmigos(false); }
+  if (q === 'quitar-no') { quitarId = null; return pintarAmigos(false); }
+  if (q === 'unirme') return unirseA(a.dataset.j, a.dataset.s);
+  a.disabled = true;
+  try {
+    if (q === 'agregar') {
+      const n = limpiarNombre($('jAmigoNombre').value);
+      const r = await pedir('/rest/v1/rpc/solicitar_amistad', { method: 'POST', body: { p_nombre: n } });
+      $('jAmigoNota').textContent = (RESP_AMISTAD[r] || (() => 'Listo.'))(n);
+      if (r === 'enviada' || r === 'aceptada') $('jAmigoNombre').value = '';
+    } else if (q === 'aceptar' || q === 'rechazar') {
+      await pedir('/rest/v1/rpc/responder_amistad', { method: 'POST', body: { p_jugador: id, p_aceptar: q === 'aceptar' } });
+    } else if (q === 'quitar') {
+      quitarId = null;
+      await pedir('/rest/v1/rpc/quitar_amistad', { method: 'POST', body: { p_jugador: id } });
+    } else if (q === 'invitar') {
+      const mia = salaActual();
+      if (!mia) throw new Error('Primero crea una sala o únete a una.');
+      const ok = await pedir('/rest/v1/rpc/invitar', { method: 'POST', body: { p_jugador: id, p_juego: J.juego, p_sala: mia } });
+      $('jAmigoNota').textContent = ok ? `Invitación enviada a ${a.dataset.n}. Le llegará en menos de un minuto.` : 'Espera unos segundos antes de volver a invitar.';
+    }
+    await pintarAmigos();
+    latir();
+  } catch (e) { $('jAmigosErr').textContent = e.message; }
+  finally { a.disabled = false; }
+}
+function abrirAmigos() {
+  $('jAmigoNota').textContent = ''; $('jAmigosErr').textContent = ''; quitarId = null;
+  $('jAmigos').showModal();
+  pintarAmigos();
+  clearInterval(amigosT);
+  amigosT = setInterval(() => { if ($('jAmigos').open && !document.hidden) pintarAmigos(); }, 15000);
+}
+
 /* ---------- red para el juego en línea ---------- */
 // Servidores STUN/TURN de Cloudflare (por medio de cloudflare/turn-worker.js). Sin ellos, o si no
 // responden, PeerJS usa los suyos. Se piden antes de crear o unirse a una sala y se guardan un rato.
@@ -484,9 +653,22 @@ function init(o) {
   window.addEventListener('online', subirPendientes);
   // el otro juego pudo entrar, salir o cambiar el jugador
   window.addEventListener('storage', e => { if (e.key === SES) { ses = leer(SES); avisar(); } });
+  // presencia: en línea mientras el juego está a la vista
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { programarLatido(); latir(false); } else { programarLatido(); latir(); }
+  });
+  window.addEventListener('pagehide', () => latir(false));
+  pintarBotonAmigos(); programarLatido();
+  // ?sala=ABCD: viene de la lista de amigos o de una invitación en el otro juego
+  const q = new URLSearchParams(location.search), sala = (q.get('sala') || '').toUpperCase();
+  if (q.has('sala')) {
+    q.delete('sala');
+    history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash);
+    if (/^[A-Z]{4}$/.test(sala) && J.unirse) setTimeout(() => J.unirse(sala), 300);
+  }
 }
 const validUid = x => typeof x === 'string' && UUID.test(x) ? x : null;
 
-window.Juegos = { init, configurado: ON, cuenta, guardar, abrir, subirPendientes, validUid, prepararRed, opcionesPeer, cambiarNombre,
+window.Juegos = { init, configurado: ON, cuenta, guardar, abrir, subirPendientes, validUid, prepararRed, opcionesPeer, cambiarNombre, presencia,
   visor: { abrir: abrirVisor, cerrar: cerrarVisor, get activo() { return visor.activo; } } };
 })();

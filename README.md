@@ -15,7 +15,7 @@ instalable, sin compilación.
 | `engine.js` | Reglas de la partida y la computadora; no depende de la página |
 | `art.js` | Dibujos de los 11 monstruos (SVG propios) |
 | `tools/simular.js` | Simula miles de partidas entre computadoras y revisa las reglas y las repeticiones |
-| `cuenta.js` | Jugadores, partidas guardadas, ranking y visor de repeticiones (el mismo archivo que en Tercia) |
+| `cuenta.js` | Jugadores, partidas guardadas, ranking, amigos en línea y visor de repeticiones (el mismo archivo que en Tercia) |
 | `supabase-config.js` | Dirección y llave pública del proyecto de Supabase (vacío = sin cuentas) |
 | `voz.js` | Chat de voz en las salas: micrófono abierto con botón para silenciarse y para dejar de oír a otros (el mismo archivo que en Tercia) |
 | `supabase/esquema.sql` | Tablas, reglas de acceso y ranking en Supabase, para los dos juegos |
@@ -77,6 +77,10 @@ Con Supabase configurado, además:
   guardan en su celular y la puede subir cualquiera que tenga jugador. Se guarda una sola vez
   y cada participante aparta su asiento. Solo la ven (con su repetición) quienes jugaron.
 - **Ranking** por juego: partidas jugadas y ganadas. Lo puede ver cualquiera, aun sin entrar.
+- **Amigos:** se agregan por el nombre exacto de su jugador y el otro acepta. Son los mismos en
+  Monstruos y en Tercia. Se ve quién está en línea, en qué juego y en qué sala; desde la lista te
+  unes a su sala (aunque sea del otro juego) o lo invitas a la tuya y le llega un aviso.
+  Cada juego abierto manda un latido cada 45 s; sin latido en 90 s, el amigo aparece desconectado.
 
 Lo que no protege todavía: el anfitrión registra el resultado, así que alguien que modifique la página
 podría inventar victorias. Para evitarlo, una función en el servidor puede repetir la partida con
