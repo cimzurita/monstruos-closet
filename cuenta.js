@@ -303,6 +303,10 @@ dialog h2[autofocus]:focus{outline:none}
 .jtile{background:#ffffff10;border-radius:12px;padding:8px 6px;text-align:center}
 .jtile b{display:block;font-size:22px;line-height:1.2;font-variant-numeric:tabular-nums}
 .jtile b span{font-size:13px;color:var(--good)}
+.jguia,.jguia[popover]{position:fixed;inset:auto;margin:0;z-index:40;box-sizing:border-box;padding:12px 14px;border-radius:14px;background:#221c2b;border:2px solid var(--acc);box-shadow:0 10px 30px #000c;color:var(--ink);overflow:visible;max-height:none}
+.jguia>b{display:block;font-size:17px;margin:2px 0 4px}.jguia p b{color:var(--acc)}.jguia p{margin:0 0 8px;line-height:1.4;text-align:left}.jguia>small{color:var(--mute);font-size:12px}
+.jguia .row{margin:0;gap:6px;justify-content:flex-end;flex-wrap:wrap}.jguia .btn{min-height:40px;padding:0 14px}
+.jguia-foco{outline:3px solid var(--acc)!important;outline-offset:3px;border-radius:12px;position:relative;z-index:5}
 .jtile b.largo{font-size:16px;line-height:1.65;white-space:nowrap}
 .jtile small{color:var(--mute);font-size:12px}
 .jsub{margin:12px 0 6px;font-weight:800;text-align:left}
@@ -1047,6 +1051,69 @@ function init(o) {
 }
 const validUid = x => typeof x === 'string' && UUID.test(x) ? x : null;
 
-window.Juegos = { init, configurado: ON, cuenta, guardar, hazanasGenerales, abrir, subirPendientes, validUid, prepararRed, opcionesPeer, cambiarNombre, presencia,
+/* ---------- guía del tutorial ---------- */
+// Una burbuja con un consejo junto al elemento que explica (que se marca). Va en la capa de arriba
+// (popover) para quedar sobre las ventanas abiertas. t: {titulo, texto (HTML), objetivo (elemento), boton, paso, saltar, alCerrar}
+const guia = (() => {
+  let el = null, foco = null, actual = null;
+  function asegurar() {
+    if (el) return;
+    el = document.createElement('div');
+    el.className = 'jguia'; el.setAttribute('popover', 'manual'); el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Tutorial');
+    document.body.appendChild(el);
+    el.addEventListener('click', e => {
+      const b = e.target.closest('[data-jguia]');
+      if (!b) return;
+      const t = actual;
+      cerrar(b.dataset.jguia === 'saltar');
+      if (b.dataset.jguia === 'saltar' && t && typeof t.saltar === 'function') t.saltar();
+    });
+    addEventListener('resize', colocar); addEventListener('scroll', colocar, true);
+    // una ventana que se abre después taparía el consejo: se vuelve a poner encima
+    const abrirModal = HTMLDialogElement.prototype.showModal;
+    HTMLDialogElement.prototype.showModal = function () {
+      abrirModal.call(this);
+      if (actual) subir();
+    };
+  }
+  // con una ventana modal abierta, lo de afuera no se puede tocar: el consejo se mete en la de hasta arriba
+  function subir() {
+    const ms = [...document.querySelectorAll('dialog')].filter(d => { try { return d.matches(':modal'); } catch (e) { return d.open; } });
+    const padre = ms.length ? ms[ms.length - 1] : document.body;
+    try { el.hidePopover(); } catch (e) {}
+    if (el.parentNode !== padre) padre.appendChild(el);
+    try { el.showPopover(); } catch (e) {}
+    colocar();
+  }
+  function quitarFoco() { if (foco) foco.classList.remove('jguia-foco'); foco = null; }
+  function colocar() {
+    if (!actual || !el) return;
+    const o = foco && foco.isConnected && foco.getClientRects().length ? foco.getBoundingClientRect() : null;
+    const w = Math.min(innerWidth * .92, 380), h = el.offsetHeight, m = 10;
+    let top, left = (innerWidth - w) / 2;
+    if (o) {
+      left = Math.min(Math.max(m, o.left + o.width / 2 - w / 2), innerWidth - w - m);
+      top = o.bottom + m + h < innerHeight ? o.bottom + m : o.top - m - h >= 0 ? o.top - m - h : innerHeight - h - m;
+    } else top = Math.max(m, (innerHeight - h) / 2);
+    el.style.width = w + 'px'; el.style.left = left + 'px'; el.style.top = Math.max(m, top) + 'px';
+  }
+  function mostrar(t) {
+    asegurar(); quitarFoco(); actual = t;
+    el.innerHTML = `${t.paso ? `<small>${esc(t.paso)}</small>` : ''}<b>${esc(t.titulo)}</b><p>${t.texto}</p>
+      <div class="row">${t.saltar ? '<button class="btn" data-jguia="saltar">Saltar tutorial</button>' : ''}<button class="btn pri" data-jguia="ok">${esc(t.boton || 'Entendido')}</button></div>`;
+    foco = t.objetivo || null;
+    if (foco) { foco.classList.add('jguia-foco'); try { foco.scrollIntoView({ block: 'nearest' }); } catch (e) {} }
+    subir(); requestAnimationFrame(colocar);
+    const b = el.querySelector('[data-jguia=ok]'); if (b) b.focus({ preventScroll: true });
+  }
+  function cerrar(saltado) {
+    const t = actual; actual = null; quitarFoco();
+    if (el) try { el.hidePopover(); } catch (e) {}
+    if (t && t.alCerrar) t.alCerrar(!!saltado);
+  }
+  return { mostrar, cerrar, get abierta() { return !!actual; } };
+})();
+
+window.Juegos = { init, configurado: ON, cuenta, guardar, hazanasGenerales, abrir, subirPendientes, validUid, prepararRed, opcionesPeer, cambiarNombre, presencia, guia,
   visor: { abrir: abrirVisor, cerrar: cerrarVisor, get activo() { return visor.activo; } } };
 })();
