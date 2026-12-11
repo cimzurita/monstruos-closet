@@ -11,6 +11,11 @@ create table if not exists public.jugadores (
   creado timestamptz not null default now()
 );
 create unique index if not exists jugadores_nombre_unico on public.jugadores (lower(nombre));
+-- Avatar de cuerpo completo (la «receta» que dibuja avatar.js). Lo valida el cliente; aquí solo forma y tamaño.
+alter table public.jugadores add column if not exists avatar jsonb;
+alter table public.jugadores drop constraint if exists jugadores_avatar_valido;
+alter table public.jugadores add constraint jugadores_avatar_valido
+  check (avatar is null or (jsonb_typeof(avatar) = 'object' and octet_length(avatar::text) <= 4000));
 
 -- Partidas terminadas. Todos los que jugaron guardan una copia y la sube el primero que tenga
 -- cuenta; los demás apartan su asiento con reclamar_asiento. «repeticion» guarda lo necesario
@@ -117,7 +122,7 @@ revoke all on public.jugadores, public.partidas from anon, authenticated;
 grant usage on schema public to anon, authenticated;
 grant select, insert on public.jugadores to authenticated;
 -- del jugador solo se cambia el nombre, nunca el id
-grant update (nombre) on public.jugadores to authenticated;
+grant update (nombre, avatar) on public.jugadores to authenticated;
 -- las partidas no se modifican: se registran, se leen y quien las registró las puede borrar
 grant select, insert, delete on public.partidas to authenticated;
 
@@ -163,6 +168,15 @@ language sql stable security definer set search_path = public as $$
 $$;
 revoke execute on function public.ranking(text) from public;
 grant execute on function public.ranking(text) to anon, authenticated;
+
+-- Avatares de varios jugadores (ranking, amigos, salas), públicos como el ranking. Hasta 100 por llamada.
+create or replace function public.avatares(p_ids uuid[])
+returns table (jugador uuid, avatar jsonb)
+language sql stable security definer set search_path = public as $$
+  select j.id, j.avatar from jugadores j where j.id = any (p_ids[1:100]) and j.avatar is not null;
+$$;
+revoke execute on function public.avatares(uuid[]) from public;
+grant execute on function public.avatares(uuid[]) to anon, authenticated;
 
 -- Para crear cuenta: ¿el nombre está libre? (sin distinguir mayúsculas)
 create or replace function public.nombre_disponible(p_nombre text)
@@ -604,7 +618,7 @@ revoke execute on function public.estadisticas(uuid, text) from public, anon, au
 create or replace function public.perfil(p_jugador uuid default null)
 returns jsonb language sql stable security definer set search_path = public as $$
   select jsonb_build_object(
-    'jugador', j.id, 'nombre', j.nombre, 'creado', j.creado,
+    'jugador', j.id, 'nombre', j.nombre, 'creado', j.creado, 'avatar', j.avatar,
     'amigos', (select count(*) from amistades a where a.aceptada and (a.de = j.id or a.para = j.id)),
     -- días distintos en que jugó, en hora del centro de México (para «Veterano»)
     'dias', (select count(distinct (p.jugada at time zone 'America/Mexico_City')::date) from partidas p
