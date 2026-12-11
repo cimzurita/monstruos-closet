@@ -15,10 +15,10 @@ instalable, sin compilación.
 | `engine.js` | Reglas de la partida y la computadora; no depende de la página |
 | `art.js` | Dibujos de los 11 monstruos (SVG propios) |
 | `tools/simular.js` | Simula miles de partidas entre computadoras y revisa las reglas y las repeticiones |
-| `avatar.js` | Avatar de cuerpo completo en SVG: dibujo por capas, opciones libres, catálogo de premios y sus niveles (el mismo archivo que en Tercia) |
-| `cuenta.js` | Jugadores, partidas guardadas, ranking, amigos en línea y visor de repeticiones (el mismo archivo que en Tercia) |
+| `avatar.js` | Avatar de cuerpo completo en SVG: dibujo por capas, opciones libres, catálogo de premios y sus niveles (el mismo archivo que en Tercia y Tuercas) |
+| `cuenta.js` | Jugadores, partidas guardadas, ranking, amigos en línea y visor de repeticiones (el mismo archivo que en Tercia y Tuercas) |
 | `supabase-config.js` | Dirección y llave pública del proyecto de Supabase (vacío = sin cuentas) |
-| `voz.js` | Chat de voz en las salas: micrófono abierto con botón para silenciarse y para dejar de oír a otros (el mismo archivo que en Tercia) |
+| `voz.js` | Chat de voz en las salas: micrófono abierto con botón para silenciarse y para dejar de oír a otros (el mismo archivo que en Tercia y Tuercas) |
 | `supabase/esquema.sql` | Tablas, reglas de acceso y ranking en Supabase, para los dos juegos |
 | `manifest.webmanifest`, `sw.js`, `icons/` | Instalación en el celular y juego sin conexión |
 | `vendor/peerjs.min.js` | [PeerJS](https://peerjs.com) 1.5.5 (licencia MIT, en `vendor/peerjs-LICENSE.txt`) para el juego en línea |
