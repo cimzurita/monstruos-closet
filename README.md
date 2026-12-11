@@ -86,6 +86,11 @@ Con Supabase configurado, además:
   Monstruos y en Tercia. Se ve quién está en línea, en qué juego y en qué sala; desde la lista te
   unes a su sala (aunque sea del otro juego) o lo invitas a la tuya y le llega un aviso.
   Cada juego abierto manda un latido cada 45 s; sin latido en 90 s, el amigo aparece desconectado.
+- **Perfil:** partidas, victorias, rachas, últimas 10, tiempo jugado y rivales frecuentes de cada juego,
+  más los logros: 14 generales, 15 de Monstruos del Clóset y 9 de Tercia, con puntos G (como Xbox),
+  trofeos de bronce, plata y oro y un platino por juego (como PlayStation). Las jugadas que cuentan
+  para los logros se anotan con la partida (`hazanas` de cada asiento). Se abre desde tu jugador («📊 Mi perfil»), tocando un amigo o un nombre del ranking.
+  Solo muestra cuentas, nunca las partidas de otros.
 - **Buzón:** solicitudes de amistad, «aceptó tu solicitud» e invitaciones a salas, en los dos juegos.
   Cada aviso nuevo sale además como aviso emergente la próxima vez que abras cualquiera de los dos.
 

@@ -37,6 +37,20 @@ create unique index if not exists partidas_juego_clave on public.partidas (juego
 create index if not exists partidas_jugadores on public.partidas using gin (jugadores jsonb_path_ops);
 create index if not exists partidas_juego_fecha on public.partidas (juego, jugada desc);
 
+-- Hazañas de un asiento para los logros: {clave: veces}, hasta 40 claves cortas y números enteros de 0 a 99.
+create or replace function public.hazanas_validas(h jsonb) returns boolean
+language plpgsql immutable set search_path = public as $$
+begin
+  if jsonb_typeof(h) <> 'object' then return false; end if;
+  if (select count(*) from jsonb_each(h)) > 40 then return false; end if;
+  return not exists (select 1 from jsonb_each(h) x
+                      where x.key !~ '^[a-z0-9]{1,12}$' or jsonb_typeof(x.value) <> 'number'
+                         or (x.value)::text !~ '^[0-9]{1,2}$');
+end $$;
+-- la usa la revisión de partidas, que corre como quien guarda
+revoke execute on function public.hazanas_validas(jsonb) from public, anon;
+grant execute on function public.hazanas_validas(jsonb) to authenticated;
+
 -- Revisa cada partida antes de guardarla: quién la registra, el ganador y los asientos.
 create or replace function public.partidas_validar() returns trigger
 language plpgsql set search_path = public as $$
@@ -63,11 +77,12 @@ begin
   if not exists (select 1 from jsonb_array_elements(new.jugadores) e where e->>'usuario' = new.registro::text and e->>'tipo' is distinct from 'compu') then
     raise exception 'Solo quien jugó la partida la puede guardar';
   end if;
-  -- se quitan los ids que no son jugadores
+  -- se quitan los ids que no son jugadores y las hazañas que no tienen el formato
   select jsonb_agg(case when e->>'usuario' is not null and not exists (select 1 from jugadores j where j.id::text = e->>'usuario')
                         then e - 'usuario' else e end order by o)
     into new.jugadores
-    from jsonb_array_elements(new.jugadores) with ordinality as t(e, o);
+    from (select o, case when e ? 'hazanas' and not hazanas_validas(e->'hazanas') then e - 'hazanas' else e end as e
+            from jsonb_array_elements(new.jugadores) with ordinality as t(e, o)) t;
   u := new.jugadores->new.ganador->>'usuario';
   new.ganador_usuario := case when u is not null then u::uuid end;
   return new;
@@ -407,3 +422,73 @@ begin
 end $$;
 revoke execute on function public.borrar_aviso(bigint) from public, anon;
 grant execute on function public.borrar_aviso(bigint) to authenticated;
+
+-- ===================== Perfil y estadísticas =====================
+-- Lo de un jugador en un juego: partidas, victorias, rachas, las últimas 10 y sus rivales más frecuentes.
+-- Solo cuentas (como el ranking, que ya es público); nunca las partidas ni sus repeticiones.
+create or replace function public.estadisticas(p_jugador uuid, p_juego text)
+returns jsonb language sql stable security definer set search_path = public as $$
+  with mias as (
+    select p.jugada, p.en_linea, p.duracion_s, p.jugadores, p.ganador_usuario,
+           coalesce(p.ganador_usuario = p_jugador, false) as gane
+      from partidas p
+     where p.juego = p_juego
+       and p.jugadores @> jsonb_build_array(jsonb_build_object('usuario', p_jugador::text))
+  ), orden as (
+    select gane, jugada,
+           row_number() over (order by jugada desc) as reciente,
+           row_number() over (order by jugada) - row_number() over (partition by gane order by jugada) as grupo
+      from mias
+  ), rivales as (
+    select r.usuario, count(*) as partidas,
+           count(*) filter (where m.gane) as mias,
+           count(*) filter (where m.ganador_usuario = r.usuario) as suyas
+      from mias m
+      cross join lateral (select (e->>'usuario')::uuid as usuario from jsonb_array_elements(m.jugadores) e
+                           where e->>'usuario' is not null and e->>'usuario' <> p_jugador::text) r
+     group by r.usuario
+  )
+  select jsonb_build_object(
+    'partidas', (select count(*) from mias),
+    'victorias', (select count(*) from mias where gane),
+    'en_linea', (select count(*) from mias where en_linea),
+    'victorias_en_linea', (select count(*) from mias where en_linea and gane),
+    'ultima', (select max(jugada) from mias),
+    'segundos', (select coalesce(sum(duracion_s), 0) from mias),
+    'mejor_racha', (select coalesce(max(c), 0) from (select count(*) as c from orden where gane group by grupo) x),
+    'racha', (select count(*) from orden where gane and reciente < coalesce((select min(reciente) from orden where not gane), 2147483647)),
+    'hazanas', (select coalesce(jsonb_object_agg(k, n), '{}'::jsonb)
+                  from (select h.key as k, sum(h.value::int) as n
+                          from mias m
+                          cross join lateral jsonb_array_elements(m.jugadores) e
+                          cross join lateral jsonb_each_text(case when jsonb_typeof(e->'hazanas') = 'object' then e->'hazanas' else '{}'::jsonb end) h
+                         where e->>'usuario' = p_jugador::text
+                         group by h.key) x),
+    'ultimas', (select coalesce(string_agg(case when gane then 'G' else 'P' end, '' order by reciente), '') from orden where reciente <= 10),
+    'rivales', (select coalesce(jsonb_agg(jsonb_build_object('jugador', r.usuario, 'nombre', j.nombre, 'partidas', r.partidas, 'mias', r.mias, 'suyas', r.suyas)
+                                          order by r.partidas desc, j.nombre), '[]'::jsonb)
+                  from (select * from rivales order by partidas desc limit 5) r join jugadores j on j.id = r.usuario));
+$$;
+revoke execute on function public.estadisticas(uuid, text) from public, anon, authenticated;
+
+-- Perfil de un jugador (el mío si no se indica): nombre, desde cuándo juega, cuántos amigos tiene,
+-- su relación conmigo y las estadísticas de los dos juegos.
+create or replace function public.perfil(p_jugador uuid default null)
+returns jsonb language sql stable security definer set search_path = public as $$
+  select jsonb_build_object(
+    'jugador', j.id, 'nombre', j.nombre, 'creado', j.creado,
+    'amigos', (select count(*) from amistades a where a.aceptada and (a.de = j.id or a.para = j.id)),
+    -- días distintos en que jugó, en hora del centro de México (para «Veterano»)
+    'dias', (select count(distinct (p.jugada at time zone 'America/Mexico_City')::date) from partidas p
+              where p.jugadores @> jsonb_build_array(jsonb_build_object('usuario', j.id::text))),
+    'relacion', case when j.id = auth.uid() then 'yo'
+                     when exists (select 1 from amistades a where a.aceptada and ((a.de = j.id and a.para = auth.uid()) or (a.para = j.id and a.de = auth.uid()))) then 'amigo'
+                     when exists (select 1 from amistades a where a.de = auth.uid() and a.para = j.id) then 'enviada'
+                     when exists (select 1 from amistades a where a.para = auth.uid() and a.de = j.id) then 'recibida'
+                     else 'ninguna' end,
+    'juegos', jsonb_build_object('monstruos', estadisticas(j.id, 'monstruos'), 'tercia', estadisticas(j.id, 'tercia')))
+    from jugadores j
+   where j.id = coalesce(p_jugador, auth.uid());
+$$;
+revoke execute on function public.perfil(uuid) from public, anon;
+grant execute on function public.perfil(uuid) to authenticated;

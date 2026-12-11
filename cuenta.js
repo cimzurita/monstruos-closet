@@ -190,6 +190,21 @@ function guardarLocales(a) {
   try { localStorage.setItem(claveLocal(), JSON.stringify(a)); }
   catch (e) { a.splice(0, Math.ceil(a.length / 3)); try { localStorage.setItem(claveLocal(), JSON.stringify(a)); } catch (e2) {} }
 }
+// Hazañas que no dependen de las reglas: se anotan al ganador cuando quien hospeda guarda la partida.
+let ultimaMesa = null;
+function hazanasGenerales(d) {
+  const w = d.jugadores && d.jugadores[d.ganador];
+  if (!w) return d;
+  const h = w.hazanas = Object.assign({}, w.hazanas), suma = k => { h[k] = (h[k] || 0) + 1; };
+  const hora = new Date().getHours();
+  if (hora < 5) suma('noct');
+  if (d.en_linea && d.jugadores.filter(x => x.tipo !== 'compu').length >= 4) suma('sala4');
+  // revancha: la misma mesa que la partida anterior y ahora gana alguien que antes perdió
+  const firma = J.juego + ':' + d.jugadores.map(x => x.usuario || x.nombre).sort().join('|'), quien = w.usuario || w.nombre;
+  if (ultimaMesa && ultimaMesa.firma === firma && ultimaMesa.ganador !== quien) suma('revancha');
+  ultimaMesa = { firma, ganador: quien };
+  return d;
+}
 function guardar(p, asiento) {
   if (!p || typeof p.clave !== 'string' || !Array.isArray(p.jugadores) || !p.repeticion || typeof p.repeticion !== 'object') return;
   asiento = Number.isInteger(asiento) && asiento >= 0 && asiento < p.jugadores.length ? asiento : 0;
@@ -282,6 +297,33 @@ const CSS = `
 .javisos,.javisos[popover]{position:fixed;inset:max(10px,env(safe-area-inset-top)) 0 auto 0;margin:0 auto;transform:none;z-index:30;display:flex;flex-direction:column;gap:8px;width:min(94vw,460px);max-width:none;height:auto;border:0;padding:0;background:none;overflow:visible;color:inherit}
 .javisos:empty{display:none}
 dialog h2[autofocus]:focus{outline:none}
+.jstats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0 4px}
+.jtile{background:#ffffff10;border-radius:12px;padding:8px 6px;text-align:center}
+.jtile b{display:block;font-size:22px;line-height:1.2;font-variant-numeric:tabular-nums}
+.jtile b span{font-size:13px;color:var(--good)}
+.jtile small{color:var(--mute);font-size:12px}
+.jsub{margin:12px 0 6px;font-weight:800;text-align:left}
+.jsub small{font-weight:400;color:var(--mute)}
+.jdots{display:flex;gap:5px;flex-wrap:wrap}
+.jdots span{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:800;background:#ffffff1f;color:var(--mute)}
+.jdots span.g{background:var(--good);color:#06200f}
+.jlogros{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.jlogro{background:#ffffff14;border-radius:12px;padding:8px 4px;text-align:center;display:flex;flex-direction:column;gap:2px}
+.jlogro span{font-size:24px}
+.jlogro b{font-size:12px;line-height:1.2}
+.jlogro small{font-size:11px;color:var(--mute)}
+.jlogro.off{opacity:.45;filter:grayscale(1)}
+.jlogro em{font-style:normal;font-size:11px;font-weight:800;margin-top:auto;padding-top:2px}
+.jlogro.t-b:not(.off){box-shadow:inset 0 0 0 2px #cd7f3266}.jlogro.t-p:not(.off){box-shadow:inset 0 0 0 2px #c0c0c088}
+.jlogro.t-o:not(.off){box-shadow:inset 0 0 0 2px #ffd70099}.jlogro.t-x:not(.off){box-shadow:inset 0 0 0 2px #9fe7ff;background:#9fe7ff22}
+.jpuntos{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;background:#ffffff10;border-radius:14px;padding:10px 12px;margin:0 0 10px}
+.jpuntos>div:first-child b{display:block;font-size:26px;line-height:1.1;font-variant-numeric:tabular-nums}
+.jpuntos small{display:block;color:var(--mute);font-size:12px}
+.jtrofeos{display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:flex-end}
+.jtrofeos span{font-size:18px;white-space:nowrap}.jtrofeos span b{font-size:16px}
+.jtrofeos small{flex-basis:100%;text-align:right}
+#jPerfilBody .seg{display:flex;gap:6px;flex-wrap:wrap}
+@media(max-width:380px){.jstats,.jlogros{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .javiso{display:flex;flex-direction:column;gap:8px;padding:12px 14px;border-radius:14px;background:#221c2b;border:2px solid var(--acc);box-shadow:0 8px 24px #000a;color:var(--ink)}
 .javiso .row{margin:0;gap:6px;justify-content:flex-end}
 #jAmigosForm{margin-bottom:10px}
@@ -304,6 +346,8 @@ function montar() {
   <ul class="jlist" id="jBuzonList"></ul><p class="err" id="jBuzonErr" role="alert"></p>
   <p class="hint" style="text-align:left;margin:8px 0 0">Solicitudes de amistad, respuestas e invitaciones a salas, de Monstruos del Clóset y de Tercia. Las invitaciones valen 10 minutos.</p>
   <div class="row"><button class="btn" data-ja="ir-amigos">👥 Amigos</button><button class="btn pri" data-jx="cerrar">Cerrar</button></div></dialog>
+<dialog id="jPerfil"><h2 tabindex="-1" autofocus id="jPerfilT">Perfil</h2><div id="jPerfilBody"></div><p class="err" id="jPerfilErr" role="alert"></p>
+  <div class="row"><button class="btn pri" data-jx="cerrar">Cerrar</button></div></dialog>
 <div class="javisos" id="jAvisos" popover="manual" aria-live="polite"></div>
 <dialog id="jRanking"><h2>Ranking</h2><div id="jRankingBody"></div><p class="err" id="jRankingErr" role="alert"></p><div class="row"><button class="btn pri" data-jx="cerrar">Cerrar</button></div></dialog>
 <div class="jvisor" id="jVisor" hidden role="region" aria-label="Repetición">
@@ -369,7 +413,7 @@ function pintarCuenta() {
     $('jCuentaT').textContent = c.nombre;
     body.innerHTML = `<p style="margin-top:0">Entraste como <b>${esc(c.nombre)}</b>. Con tu nombre y contraseña entras desde cualquier celular, en Monstruos del Clóset y en Tercia.${nota}</p>`
       + (cuentaRota ? `<p class="err">${esc(cuentaRota)}</p>` : '');
-    row.innerHTML = `<button class="btn" data-ja="salir">Cerrar sesión</button><button class="btn pri" data-jx="cerrar">Listo</button>`;
+    row.innerHTML = `<button class="btn" data-ja="salir">Cerrar sesión</button><button class="btn" data-ja="perfil">📊 Mi perfil</button><button class="btn pri" data-jx="cerrar">Listo</button>`;
     return;
   }
   if (c && !c.conClave && modoCuenta !== 'entrar-otra') {
@@ -392,6 +436,10 @@ async function accion(a) {
   const q = a.dataset.ja;
   if (['agregar', 'aceptar', 'rechazar', 'quitar', 'quitar-pregunta', 'quitar-no', 'unirme', 'invitar', 'borrar-aviso'].includes(q)) return accionAmigos(q, a);
   if (q === 'ir-amigos') { $('jBuzon').close(); abrirAmigos(); return; }
+  if (['perfil', 'perfil-juego', 'perfil-agregar', 'perfil-aceptar'].includes(q)) {
+    if (q === 'perfil' && $('jCuenta').open) $('jCuenta').close();
+    return accionPerfil(q, a);
+  }
   if (q === 'modo') { modoCuenta = a.dataset.m; pintarCuenta(); const f = $('jNombre') || $('jClave'); if (f) f.focus(); return; }
   if (['crear', 'entrar', 'proteger', 'salir'].includes(q)) {
     a.disabled = true; $('jCuentaErr').textContent = '';
@@ -416,7 +464,7 @@ async function accion(a) {
       J.verRepeticion(rep, { asiento: Math.max(0, miAsiento(p)), partida: p });
     } catch (e) { $('jPartidasErr').textContent = e.message; }
     finally { a.disabled = false; }
-  } else if (q === 'cuenta') { $('jPartidas').close(); $('jRanking').close(); $('jAmigos').close(); $('jBuzon').close(); abrir('cuenta'); }
+  } else if (q === 'cuenta') { ['jPartidas', 'jRanking', 'jAmigos', 'jBuzon', 'jPerfil'].forEach(d => { if ($(d).open) $(d).close(); }); abrir('cuenta'); }
 }
 let listaActual = [];
 function fecha(s) {
@@ -454,16 +502,17 @@ async function pintarRanking() {
     const unete = c ? '' : '<p class="hint" style="text-align:left;margin:8px 0 0"><button class="jlink" data-ja="cuenta">Entra con tu jugador</button> para aparecer aquí.</p>';
     if (!r || !r.length) { body.innerHTML = '<p>Todavía no hay partidas en el ranking. ¡Juega una!</p>' + unete; return; }
     body.innerHTML = `<table class="jtab"><thead><tr><th>#</th><th>Jugador</th><th class="n">Ganadas</th><th class="n">Jugadas</th><th class="n">En línea</th></tr></thead><tbody>${
-      r.map((x, i) => `<tr class="${c && x.jugador === c.id ? 'yo' : ''}"><td>${i + 1}</td><td>${esc(x.nombre)}</td><td class="n">${x.victorias}</td><td class="n">${x.partidas}</td><td class="n">${x.victorias_en_linea}</td></tr>`).join('')}</tbody></table>
-      <p class="hint" style="text-align:left;margin:8px 0 0">«En línea» son las partidas ganadas en salas con amigos. Cuentan las partidas de quienes jugaron con su jugador.</p>${unete}`;
+      r.map((x, i) => `<tr class="${c && x.jugador === c.id ? 'yo' : ''}"><td>${i + 1}</td><td><button class="jlink" data-ja="perfil" data-id="${esc(x.jugador)}">${esc(x.nombre)}</button></td><td class="n">${x.victorias}</td><td class="n">${x.partidas}</td><td class="n">${x.victorias_en_linea}</td></tr>`).join('')}</tbody></table>
+      <p class="hint" style="text-align:left;margin:8px 0 0">«En línea» son las partidas ganadas en salas con amigos. Cuentan las partidas de quienes jugaron con su jugador. Toca un nombre para ver su perfil.</p>${unete}`;
   } catch (e) { body.innerHTML = ''; $('jRankingErr').textContent = e.message; }
 }
-function abrir(que) {
+function abrir(que, extra) {
   if (que === 'cuenta') { modoCuenta = 'entrar'; pintarCuenta(); $('jCuenta').showModal(); }
   else if (que === 'partidas') { $('jPartidas').showModal(); subirPendientes().finally(pintarPartidas); }
   else if (que === 'ranking') { $('jRanking').showModal(); subirPendientes().finally(pintarRanking); }
   else if (que === 'amigos') abrirAmigos();
   else if (que === 'buzon') abrirBuzon();
+  else if (que === 'perfil') abrirPerfil(extra);
 }
 
 /* ---------- visor de repeticiones ---------- */
@@ -662,7 +711,7 @@ async function pintarAmigos(recargar) {
   }
   if (recargar !== false) {
     if (!amigos.length) list.innerHTML = '<li><div><small>Cargando…</small></div></li>';
-    try { amigos = await pedir('/rest/v1/rpc/mis_amigos', { method: 'POST', body: {} }) || []; $('jAmigosErr').textContent = ''; }
+    try { amigos = await pedir('/rest/v1/rpc/mis_amigos', { method: 'POST', body: {} }) || []; $('jAmigosErr').textContent = cuentaRota; }
     catch (e) { $('jAmigosErr').textContent = e.message; }
   }
   if (!amigos.length) { list.innerHTML = '<li><div><small>Todavía no tienes amigos agregados. Escribe arriba el nombre del jugador de un amigo.</small></div></li>'; return; }
@@ -679,7 +728,7 @@ async function pintarAmigos(recargar) {
       : a.visto ? `Desconectado · ${hace(a.visto)}` : 'Desconectado';
     const unir = a.en_linea && a.sala && a.sala !== mia && JUEGOS[a.juego] ? `<button class="btn pri" data-ja="unirme" data-j="${esc(a.juego)}" data-s="${esc(a.sala)}">Unirme</button>` : '';
     const inv = mia && a.en_linea && a.sala !== mia ? `<button class="btn" data-ja="invitar" data-id="${id}" data-n="${n}">Invitar</button>` : '';
-    return `<li><span class="jdot${a.en_linea ? ' on' : ''}" title="${a.en_linea ? 'En línea' : 'Desconectado'}"></span><div><b>${n}</b><small>${donde}</small></div>
+    return `<li><span class="jdot${a.en_linea ? ' on' : ''}" title="${a.en_linea ? 'En línea' : 'Desconectado'}"></span><div><b><button class="jlink" data-ja="perfil" data-id="${id}">${n}</button></b><small>${donde}</small></div>
       ${unir}${inv}<button class="btn" data-ja="quitar-pregunta" data-id="${id}" aria-label="Quitar a ${n}">✕</button></li>`;
   }).join('');
 }
@@ -735,6 +784,157 @@ function abrirAmigos() {
   amigosT = setInterval(() => { if ($('jAmigos').open && !document.hidden) pintarAmigos(); }, 15000);
 }
 
+/* ---------- perfil y estadísticas ---------- */
+// Logros: se calculan con las estadísticas de los dos juegos.
+// [ícono, nombre, qué pide, valor, meta, puntos (como en Xbox), trofeo (b bronce, p plata, o oro, x platino, como en PlayStation)]
+function logros(p) {
+  const g = Object.values(p.juegos || {}).filter(Boolean), suma = k => g.reduce((s, x) => s + (x[k] | 0), 0);
+  const max = k => g.reduce((s, x) => Math.max(s, x[k] | 0), 0);
+  const haz = k => g.reduce((s, x) => s + ((x.hazanas && x.hazanas[k]) | 0), 0);
+  return [
+    ['🏆', 'Primera victoria', 'Gana una partida', suma('victorias'), 1, 10, 'b'],
+    ['🥇', 'Diez victorias', 'Gana 10 partidas', suma('victorias'), 10, 20, 'p'],
+    ['👑', 'Cincuenta victorias', 'Gana 50 partidas', suma('victorias'), 50, 50, 'o'],
+    ['🔥', 'En racha', 'Gana 3 seguidas', max('mejor_racha'), 3, 15, 'b'],
+    ['⚡', 'Imparable', 'Gana 5 seguidas', max('mejor_racha'), 5, 40, 'o'],
+    ['🌐', 'Con amigos', 'Gana una partida en línea', suma('victorias_en_linea'), 1, 15, 'b'],
+    ['🎲', 'Cien partidas', 'Juega 100 partidas', suma('partidas'), 100, 30, 'p'],
+    ['🃏', 'De todo', 'Juega Monstruos del Clóset y Tercia', g.filter(x => x.partidas > 0).length, 2, 10, 'b'],
+    ['🤝', 'Buena compañía', 'Ten 3 amigos', p.amigos | 0, 3, 15, 'b'],
+    ['🌙', 'Nocturno', 'Gana una partida entre las 12 y las 5 de la mañana', haz('noct'), 1, 10, 'b'],
+    ['🧱', 'Remontada', 'Gana una partida en la que llegaste a ir último', haz('remonta'), 1, 40, 'o'],
+    ['🎖️', 'Veterano', 'Juega en 30 días distintos', p.dias | 0, 30, 50, 'o'],
+    ['👥', 'Sala llena', 'Gana una partida en línea con 4 personas o más', haz('sala4'), 1, 20, 'p'],
+    ['🔁', 'Revancha cobrada', 'Gana la revancha contra quien te acaba de ganar', haz('revancha'), 1, 25, 'p']
+  ];
+}
+// Logros de un juego: salen de las hazañas que el juego anota en cada partida ({clave: veces}).
+const LOGROS_JUEGO = {
+  monstruos: h => {
+    const cartas = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].filter(v => h['c' + v] > 0).length;
+    return [
+      ['👑', 'Larga vida al Rey', 'Gana una ronda con el Rey Sombra (10)', h.c10 | 0, 1, 10, 'b'],
+      ['💡', 'Luz en la oscuridad', 'Gana una ronda con La Lamparita (0)', h.c0 | 0, 1, 20, 'p'],
+      ['🥥', 'Usurpador', 'Roba el Rey Sombra con el Coco Usurpador (9)', h.coco | 0, 1, 15, 'b'],
+      ['🐭', 'Pequeño pero bravo', 'Gana un duelo con la Pelusa Adivina (1)', h.duelo1 | 0, 1, 40, 'o'],
+      ['🎩', 'As bajo la manga', 'Sin cartas en el mazo, toma la escondida con tu Bruja del Clóset (5) y gana la ronda con ella', h.reserva | 0, 1, 50, 'o'],
+      ['😿', 'Tan cerca', 'Pierde un duelo con el Coco Usurpador (9)', h.duelo9 | 0, 1, 15, 'b'],
+      ['🗂️', 'Coleccionista', 'Gana una ronda con cada carta, del 0 al 10', cartas, 11, 60, 'o'],
+      ['🛡️', 'Intocable', 'Gana una ronda justo después de jugar el Fantasma Sábana (4)', h.intocable | 0, 1, 20, 'p'],
+      ['🔮', 'Adivina', 'Saca a alguien de la ronda con la Pelusa Adivina (1)', h.pelusa | 0, 1, 15, 'b'],
+      ['🎯', 'Ojo de águila', 'Saca a alguien adivinando que tiene el Rey Sombra (10)', h.pelusa10 | 0, 1, 40, 'o'],
+      ['🌀', 'Calcetín afortunado', 'Gana la ronda con la carta que te tocó en el Remolino de Calcetines (7)', h.remolino | 0, 1, 25, 'p'],
+      ['🧙', 'Hechizo directo', 'Obliga a otro a tirar el Rey Sombra con la Bruja del Clóset (5)', h.bruja10 | 0, 1, 20, 'p'],
+      ['🔄', 'Cambiazo maestro', 'Quítale el Rey Sombra a alguien con el Duende Cambiazo (8)', h.cambiazo | 0, 1, 20, 'p'],
+      ['👻', 'Último en pie', 'Gana una ronda porque todos los demás quedaron fuera', h.ultimo | 0, 1, 15, 'b'],
+      ['🌑', 'Partida perfecta', 'Gana una partida sin perder ninguna ronda', h.perfecta | 0, 1, 50, 'o']
+    ];
+  },
+  tercia: h => {
+    const numeros = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].filter(v => h['t' + v] > 0).length;
+    return [
+      ['🎰', 'Siete de la suerte', 'Gana la partida con la tercia de 7', h.siete | 0, 1, 15, 'b'],
+      ['🔗', 'Enlazadas', 'Gana en modo picante con dos tercias enlazadas', h.enlazadas | 0, 1, 20, 'p'],
+      ['🧠', 'Memoria de elefante', 'Junta una tercia con tres cartas del centro', h.centro | 0, 1, 20, 'p'],
+      ['🪞', 'Mírate al espejo', 'Junta una tercia con tres cartas de tu propia mano', h.espejo | 0, 1, 25, 'p'],
+      ['🕵️', 'Ladrón de cartas', 'Junta una tercia con cartas de tres jugadores distintos', h.ladron | 0, 1, 25, 'p'],
+      ['⚡', 'Relámpago', 'Gana la partida en tus primeros 3 turnos', h.relampago | 0, 1, 40, 'o'],
+      ['🎯', 'Sin fallar', 'Junta tercias en dos turnos tuyos seguidos', h.seguidas | 0, 1, 30, 'p'],
+      ['🗂️', 'Coleccionista', 'Junta una tercia de cada número, del 1 al 12', numeros, 12, 60, 'o'],
+      ['😬', 'Tan cerca', 'Pierde la partida teniendo dos tercias', h.cerca | 0, 1, 10, 'b']
+    ];
+  }
+};
+const TROFEOS = { b: ['🥉', 'Bronce'], p: ['🥈', 'Plata'], o: ['🥇', 'Oro'], x: ['💎', 'Platino'] };
+// el platino de un juego se gana al completar todos sus logros (no da puntos, como en PlayStation)
+function logrosDeJuego(k, h) {
+  const L = LOGROS_JUEGO[k] ? LOGROS_JUEGO[k](h || {}) : null;
+  if (!L) return null;
+  return L.concat([['💎', `Platino de ${JUEGOS[k].nombre}`, 'Consigue todos los logros de este juego', L.filter(x => x[3] >= x[4]).length, L.length, 0, 'x']]);
+}
+function todosLosLogros(p) {
+  return logros(p).concat(...Object.keys(JUEGOS).map(k => logrosDeJuego(k, p.juegos[k] && p.juegos[k].hazanas) || []));
+}
+const hecho = x => x[3] >= x[4];
+function resumenLogros(L) {
+  const H = L.filter(hecho), cuenta = t => H.filter(x => x[6] === t).length;
+  return { puntos: H.reduce((s, x) => s + x[5], 0), max: L.reduce((s, x) => s + x[5], 0), hechos: H.length, total: L.length,
+           b: cuenta('b'), p: cuenta('p'), o: cuenta('o'), x: cuenta('x') };
+}
+const pintarLogros = L => `<div class="jlogros">${L.map(([i, n, d, v, m, g, t]) => `<div class="jlogro${v >= m ? '' : ' off'} t-${t}" title="${esc(d)}"><span>${i}</span><b>${esc(n)}</b><small>${v >= m || m === 1 || t === 'x' ? esc(d) : `${Math.min(v, m)} de ${m}`}</small>
+    <em>${TROFEOS[t][0]} ${g ? `${g} G` : TROFEOS[t][1]}</em></div>`).join('')}</div>`;
+const subLogros = (titulo, L) => { const r = resumenLogros(L); return `<p class="jsub">${titulo} <small>${r.hechos} de ${r.total} · ${r.puntos} de ${r.max} G</small></p>${pintarLogros(L)}`; };
+let perfil = null, perfilJuego = null;
+function duracion(s) {
+  s = s | 0;
+  if (s < 3600) return `${Math.max(1, Math.round(s / 60))} min`;
+  const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60);
+  return m ? `${h} h ${m} min` : `${h} h`;
+}
+function pintarPerfil() {
+  const p = perfil, body = $('jPerfilBody');
+  if (!p) return;
+  const yo = p.relacion === 'yo';
+  $('jPerfilT').textContent = yo ? `${p.nombre} (tú)` : p.nombre;
+  const desde = new Date(p.creado).toLocaleDateString('es-MX', { month: 'long', year: 'numeric' });
+  const rel = { amigo: '<span class="jbadge on">Tu amigo</span>', enviada: '<span class="jbadge">Solicitud enviada</span>',
+    recibida: `<button class="btn pri" data-ja="perfil-aceptar" data-id="${esc(p.jugador)}">Aceptar su solicitud</button>`,
+    ninguna: `<button class="btn" data-ja="perfil-agregar">👥 Agregar amigo</button>` }[p.relacion] || '';
+  const orden = [J.juego].concat(Object.keys(JUEGOS).filter(k => k !== J.juego));
+  if (!perfilJuego) perfilJuego = orden.find(k => p.juegos[k] && p.juegos[k].partidas > 0) || J.juego;
+  const e = p.juegos[perfilJuego] || {}, pct = e.partidas ? Math.round(100 * e.victorias / e.partidas) : 0;
+  const tile = (n, t, largo) => `<div class="jtile"><b${largo ? ' class="largo"' : ''}>${n}</b><small>${t}</small></div>`;
+  const quien = yo ? 'Tú' : esc(p.nombre);
+  const rivales = (e.rivales || []).map(r => `<li><div><button class="jlink" data-ja="perfil" data-id="${esc(r.jugador)}">${esc(r.nombre)}</button>
+      <small>${r.partidas} ${r.partidas === 1 ? 'partida' : 'partidas'} juntos · ${quien} ${r.mias} – ${r.suyas} ${esc(r.nombre)}</small></div></li>`).join('');
+  const L = logros(p), LJ = logrosDeJuego(perfilJuego, e.hazanas), R = resumenLogros(todosLosLogros(p));
+  body.innerHTML = `<p class="hint" style="text-align:left;margin:0 0 8px">Juega desde ${esc(desde)} · ${p.amigos | 0} ${p.amigos === 1 ? 'amigo' : 'amigos'} ${rel}</p>
+    <div class="jpuntos" aria-label="Puntos y trofeos">
+      <div><b>${R.puntos} G</b><small>puntos de logros</small></div>
+      <div class="jtrofeos">${['x', 'o', 'p', 'b'].map(t => `<span title="${TROFEOS[t][1]}">${TROFEOS[t][0]} <b>${R[t]}</b></span>`).join('')}<small>${R.hechos} de ${R.total} logros</small></div>
+    </div>
+    <div class="seg" role="group" aria-label="Juego">${orden.map(k => `<button aria-pressed="${k === perfilJuego}" data-ja="perfil-juego" data-j="${k}">${esc(JUEGOS[k].nombre)}</button>`).join('')}</div>
+    ${e.partidas ? `<div class="jstats">${tile(e.partidas, 'partidas')}${tile(`${e.victorias} <span>${pct}%</span>`, 'victorias')}${tile(e.victorias_en_linea, 'ganadas en línea')}
+      ${tile(e.mejor_racha, 'mejor racha')}${tile(e.racha, 'racha actual')}${tile(duracion(e.segundos), 'jugando', duracion(e.segundos).length > 6)}</div>
+      <p class="jsub">Últimas partidas <small>(la más reciente a la izquierda)</small></p>
+      <div class="jdots">${[...e.ultimas].map(c => `<span class="${c === 'G' ? 'g' : ''}" title="${c === 'G' ? 'Ganada' : 'Perdida'}">${c === 'G' ? '✓' : '·'}</span>`).join('')}</div>
+      ${rivales ? `<p class="jsub">Rivales frecuentes</p><ul class="jlist">${rivales}</ul>` : ''}`
+      : `<p class="hint" style="text-align:left">${yo ? 'Todavía no tienes' : 'Todavía no tiene'} partidas guardadas en ${esc(JUEGOS[perfilJuego].nombre)}.</p>`}
+    ${LJ ? subLogros(`Logros de ${esc(JUEGOS[perfilJuego].nombre)}`, LJ) : ''}
+    ${subLogros('Logros generales', L)}`;
+}
+async function abrirPerfil(id) {
+  $('jPerfilErr').textContent = ''; $('jPerfilBody').innerHTML = '<p class="hint">Cargando…</p>'; $('jPerfilT').textContent = 'Perfil';
+  if (!$('jPerfil').open) $('jPerfil').showModal();
+  if (!ON || !cuenta()) {
+    $('jPerfilBody').innerHTML = !ON ? '<p>El perfil necesita las cuentas, que todavía no están configuradas en este juego.</p>'
+      : '<p>Para ver perfiles y estadísticas, <button class="jlink" data-ja="cuenta">entra con tu jugador</button>.</p>';
+    return;
+  }
+  try {
+    const p = await pedir('/rest/v1/rpc/perfil', { method: 'POST', body: { p_jugador: validUid(id) } });
+    if (!p) throw new Error('Ese jugador ya no existe.');
+    if (!perfil || perfil.jugador !== p.jugador) perfilJuego = null;
+    perfil = p; pintarPerfil();
+  } catch (e) { $('jPerfilBody').innerHTML = ''; $('jPerfilErr').textContent = e.message; }
+}
+async function accionPerfil(q, a) {
+  if (q === 'perfil') return abrirPerfil(a.dataset.id);
+  if (q === 'perfil-juego') { perfilJuego = JUEGOS[a.dataset.j] ? a.dataset.j : perfilJuego; return pintarPerfil(); }
+  a.disabled = true; $('jPerfilErr').textContent = '';
+  try {
+    if (q === 'perfil-agregar') {
+      const r = await pedir('/rest/v1/rpc/solicitar_amistad', { method: 'POST', body: { p_nombre: perfil.nombre } });
+      if (!['enviada', 'aceptada', 'pendiente', 'ya_amigos'].includes(r)) throw new Error((RESP_AMISTAD[r] || (() => 'No se pudo.'))(perfil.nombre));
+    } else if (q === 'perfil-aceptar') {
+      await pedir('/rest/v1/rpc/responder_amistad', { method: 'POST', body: { p_jugador: perfil.jugador, p_aceptar: true } });
+    }
+    latir();
+    await abrirPerfil(perfil.jugador);
+  } catch (e) { $('jPerfilErr').textContent = e.message; }
+  finally { a.disabled = false; }
+}
+
 /* ---------- red para el juego en línea ---------- */
 // Servidores STUN/TURN de Cloudflare (por medio de cloudflare/turn-worker.js). Sin ellos, o si no
 // responden, PeerJS usa los suyos. Se piden antes de crear o unirse a una sala y se guardan un rato.
@@ -785,6 +985,6 @@ function init(o) {
 }
 const validUid = x => typeof x === 'string' && UUID.test(x) ? x : null;
 
-window.Juegos = { init, configurado: ON, cuenta, guardar, abrir, subirPendientes, validUid, prepararRed, opcionesPeer, cambiarNombre, presencia,
+window.Juegos = { init, configurado: ON, cuenta, guardar, hazanasGenerales, abrir, subirPendientes, validUid, prepararRed, opcionesPeer, cambiarNombre, presencia,
   visor: { abrir: abrirVisor, cerrar: cerrarVisor, get activo() { return visor.activo; } } };
 })();

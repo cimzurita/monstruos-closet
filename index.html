@@ -400,7 +400,7 @@ body.athome{overflow:hidden}
   <div class="row" style="justify-content:center"><button class="btn" id="bSeeTable">Ver la mesa</button><button class="btn" id="bReplay">Ver repetición</button><button class="btn" id="bEndMenu">Menú</button><button class="btn pri" id="bAgain">Jugar otra vez</button></div>
 </dialog>
 
-<script src="engine.js?v=8"></script>
+<script src="engine.js?v=10"></script>
 <script src="art.js?v=8"></script>
 <script src="supabase-config.js?v=8"></script>
 <script src="cuenta.js?v=9"></script>
@@ -464,9 +464,10 @@ function offlineGame(bots,diff,goal){
 function saveGame(){
   const r=S.rec,c=Juegos.cuenta();
   const datos={clave:S.gid+'-'+r.seed.toString(36),en_linea:S.online,modo:'lunas-'+S.goal,
-    jugadores:r.seats.map((s,i)=>({nombre:(i===0&&c?c.nombre:s.name)||'Jugador',tipo:s.kind==='bot'?'compu':'persona',usuario:i===0?myUid():s.uid||null,lunas:S.players[i].tokens,...(s.kind==='bot'?{diff:s.diff}:{})})),
+    jugadores:r.seats.map((s,i)=>({nombre:(i===0&&c?c.nombre:s.name)||'Jugador',tipo:s.kind==='bot'?'compu':'persona',usuario:i===0?myUid():s.uid||null,lunas:S.players[i].tokens,...(s.kind==='bot'?{diff:s.diff}:{}),...(Object.keys(S.players[i].feats||{}).length?{hazanas:{...S.players[i].feats}}:{})})),
     ganador:S.winner,turnos:r.acts.filter(a=>a[0]==='p').length,duracion_s:Math.round((Date.now()-(S.t0||Date.now()))/1000),
     jugada:new Date().toISOString(),repeticion:r};
+  Juegos.hazanasGenerales(datos);
   Juegos.guardar(datos,0);
   // cada invitado guarda la misma partida con su asiento: la ve, la repite y la puede subir
   if(S.online&&net&&net.role==='host')S.players.forEach((pl,q)=>{
