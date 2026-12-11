@@ -1,4 +1,4 @@
--- Jugadores, partidas y ranking de Monstruos del Clóset y Tercia.
+-- Jugadores, partidas, ranking y amigos de Monstruos del Clóset y Tercia.
 -- Un solo proyecto de Supabase sirve a los dos juegos. Se ejecuta completo en SQL Editor;
 -- se puede volver a ejecutar sin perder datos (también actualiza una instalación anterior).
 -- En Authentication → Sign In / Providers: «Allow anonymous sign-ins» activado y, en Email,
@@ -171,3 +171,171 @@ language sql stable set search_path = public as $$
 $$;
 revoke execute on function public.mis_partidas(text, int) from public, anon;
 grant execute on function public.mis_partidas(text, int) to authenticated;
+
+-- ===================== Amigos y quién está en línea =====================
+-- Sirven a los dos juegos. Las tablas no se leen directo: todo pasa por las funciones de abajo,
+-- que solo enseñan a cada quien sus amigos, sus solicitudes y dónde juegan sus amigos.
+
+-- Último latido de cada jugador: en qué juego está y, si está en una sala, su código.
+create table if not exists public.presencia (
+  jugador uuid primary key references public.jugadores(id) on delete cascade,
+  visto timestamptz not null default now(),
+  activo boolean not null default true,
+  juego text check (juego in ('monstruos', 'tercia')),
+  sala text check (sala ~ '^[A-Z]{4}$')
+);
+
+-- Una fila por pareja: «de» pidió la amistad a «para»; aceptada cuando «para» dice que sí.
+create table if not exists public.amistades (
+  de uuid not null references public.jugadores(id) on delete cascade,
+  para uuid not null references public.jugadores(id) on delete cascade,
+  aceptada boolean not null default false,
+  creada timestamptz not null default now(),
+  primary key (de, para),
+  check (de <> para)
+);
+create unique index if not exists amistades_pareja on public.amistades (least(de, para), greatest(de, para));
+create index if not exists amistades_para on public.amistades (para);
+
+-- Invitaciones a una sala; se entregan con el siguiente latido de quien la recibe y se borran.
+create table if not exists public.invitaciones (
+  id bigint generated always as identity primary key,
+  de uuid not null references public.jugadores(id) on delete cascade,
+  para uuid not null references public.jugadores(id) on delete cascade,
+  juego text not null check (juego in ('monstruos', 'tercia')),
+  sala text not null check (sala ~ '^[A-Z]{4}$'),
+  creada timestamptz not null default now()
+);
+create index if not exists invitaciones_para on public.invitaciones (para);
+
+alter table public.presencia enable row level security;
+alter table public.amistades enable row level security;
+alter table public.invitaciones enable row level security;
+revoke all on public.presencia, public.amistades, public.invitaciones from anon, authenticated;
+
+create or replace function public.es_amigo(a uuid, b uuid)
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from amistades where aceptada and ((de = a and para = b) or (de = b and para = a)));
+$$;
+revoke execute on function public.es_amigo(uuid, uuid) from public, anon, authenticated;
+
+-- Cada juego lo llama cada 45 s mientras está abierto (y con p_activo = false al cerrarse).
+-- Devuelve cuántos amigos están en línea, cuántas solicitudes esperan y las invitaciones nuevas.
+create or replace function public.latido(p_juego text, p_sala text default null, p_activo boolean default true)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare
+  yo uuid := auth.uid();
+  s text := upper(btrim(coalesce(p_sala, '')));
+  inv jsonb;
+begin
+  if yo is null or not exists (select 1 from jugadores where id = yo) then return null; end if;
+  if p_juego not in ('monstruos', 'tercia') then p_juego := null; end if;
+  if s !~ '^[A-Z]{4}$' then s := null; end if;
+  insert into presencia (jugador, visto, activo, juego, sala)
+  values (yo, now(), coalesce(p_activo, true), p_juego, s)
+  on conflict (jugador) do update set visto = excluded.visto, activo = excluded.activo, juego = excluded.juego, sala = excluded.sala;
+  with b as (delete from invitaciones i where i.para = yo returning i.de, i.juego, i.sala, i.creada)
+  select coalesce(jsonb_agg(jsonb_build_object('de', j.nombre, 'de_id', b.de, 'juego', b.juego, 'sala', b.sala) order by b.creada), '[]'::jsonb)
+    into inv
+    from b join jugadores j on j.id = b.de
+   where b.creada > now() - interval '10 minutes';
+  return jsonb_build_object(
+    'en_linea', (select count(*) from amistades a join presencia p on p.jugador = case when a.de = yo then a.para else a.de end
+                  where a.aceptada and (a.de = yo or a.para = yo) and p.activo and p.visto > now() - interval '90 seconds'),
+    'solicitudes', (select count(*) from amistades where para = yo and not aceptada),
+    'invitaciones', inv);
+end $$;
+revoke execute on function public.latido(text, text, boolean) from public, anon;
+grant execute on function public.latido(text, text, boolean) to authenticated;
+
+-- Mis amigos y solicitudes. Dónde juega cada quien solo se ve entre amigos.
+create or replace function public.mis_amigos()
+returns table (jugador uuid, nombre text, relacion text, en_linea boolean, juego text, sala text, visto timestamptz)
+language sql stable security definer set search_path = public as $$
+  with r as (
+    select j.id, j.nombre, a.aceptada,
+           case when a.aceptada then 'amigo' when a.de = auth.uid() then 'enviada' else 'recibida' end as relacion,
+           coalesce(a.aceptada and p.activo and p.visto > now() - interval '90 seconds', false) as en_linea,
+           p.juego, p.sala, p.visto
+      from amistades a
+      join jugadores j on j.id = case when a.de = auth.uid() then a.para else a.de end
+      left join presencia p on p.jugador = j.id
+     where a.de = auth.uid() or a.para = auth.uid()
+  )
+  select id, nombre, relacion, en_linea,
+         case when en_linea then juego end, case when en_linea then sala end,
+         case when aceptada then visto end
+    from r
+   order by case relacion when 'recibida' then 0 when 'amigo' then 1 else 2 end, en_linea desc, lower(nombre);
+$$;
+revoke execute on function public.mis_amigos() from public, anon;
+grant execute on function public.mis_amigos() to authenticated;
+
+-- Pedir amistad por nombre exacto (sin distinguir mayúsculas). Si el otro ya me la había pedido, queda aceptada.
+-- Responde: enviada, aceptada, ya_amigos, pendiente, no_existe, tu_mismo o limite.
+create or replace function public.solicitar_amistad(p_nombre text)
+returns text language plpgsql security definer set search_path = public as $$
+declare
+  yo uuid := auth.uid();
+  otro uuid;
+  a public.amistades;
+begin
+  if yo is null or not exists (select 1 from jugadores where id = yo) then return 'no_existe'; end if;
+  select id into otro from jugadores where lower(nombre) = lower(btrim(coalesce(p_nombre, '')));
+  if otro is null then return 'no_existe'; end if;
+  if otro = yo then return 'tu_mismo'; end if;
+  select * into a from amistades where (de = yo and para = otro) or (de = otro and para = yo) for update;
+  if found then
+    if a.aceptada then return 'ya_amigos'; end if;
+    if a.de = otro then update amistades set aceptada = true where de = otro and para = yo; return 'aceptada'; end if;
+    return 'pendiente';
+  end if;
+  if (select count(*) from amistades where de = yo and not aceptada) >= 30 then return 'limite'; end if;
+  insert into amistades (de, para) values (yo, otro);
+  return 'enviada';
+exception when unique_violation then return 'pendiente';
+end $$;
+revoke execute on function public.solicitar_amistad(text) from public, anon;
+grant execute on function public.solicitar_amistad(text) to authenticated;
+
+-- Aceptar o rechazar una solicitud que me llegó.
+create or replace function public.responder_amistad(p_jugador uuid, p_aceptar boolean)
+returns boolean language plpgsql security definer set search_path = public as $$
+begin
+  if p_aceptar then
+    update amistades set aceptada = true where de = p_jugador and para = auth.uid() and not aceptada;
+  else
+    delete from amistades where de = p_jugador and para = auth.uid() and not aceptada;
+  end if;
+  return found;
+end $$;
+revoke execute on function public.responder_amistad(uuid, boolean) from public, anon;
+grant execute on function public.responder_amistad(uuid, boolean) to authenticated;
+
+-- Quitar a un amigo o cancelar una solicitud (en cualquier sentido).
+create or replace function public.quitar_amistad(p_jugador uuid)
+returns boolean language plpgsql security definer set search_path = public as $$
+declare yo uuid := auth.uid();
+begin
+  delete from invitaciones where (de = yo and para = p_jugador) or (de = p_jugador and para = yo);
+  delete from amistades where (de = yo and para = p_jugador) or (de = p_jugador and para = yo);
+  return found;
+end $$;
+revoke execute on function public.quitar_amistad(uuid) from public, anon;
+grant execute on function public.quitar_amistad(uuid) to authenticated;
+
+-- Invitar a un amigo a mi sala. Una invitación nueva reemplaza la anterior; no más de una cada 15 s.
+create or replace function public.invitar(p_jugador uuid, p_juego text, p_sala text)
+returns boolean language plpgsql security definer set search_path = public as $$
+declare
+  yo uuid := auth.uid();
+  s text := upper(btrim(coalesce(p_sala, '')));
+begin
+  if yo is null or not es_amigo(yo, p_jugador) or p_juego not in ('monstruos', 'tercia') or s !~ '^[A-Z]{4}$' then return false; end if;
+  if exists (select 1 from invitaciones where de = yo and para = p_jugador and creada > now() - interval '15 seconds') then return false; end if;
+  delete from invitaciones where de = yo and para = p_jugador;
+  insert into invitaciones (de, para, juego, sala) values (yo, p_jugador, p_juego, s);
+  return true;
+end $$;
+revoke execute on function public.invitar(uuid, text, text) from public, anon;
+grant execute on function public.invitar(uuid, text, text) to authenticated;
