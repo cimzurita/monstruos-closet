@@ -572,7 +572,8 @@ create or replace function public.estadisticas(p_jugador uuid, p_juego text)
 returns jsonb language sql stable security definer set search_path = public as $$
   with mias as (
     select p.jugada, p.en_linea, p.duracion_s, p.jugadores, p.ganador_usuario,
-           coalesce(p.ganador_usuario = p_jugador, false) as gane
+           coalesce(p.ganador_usuario = p_jugador, false) as gane,
+           not exists (select 1 from jsonb_array_elements(p.jugadores) e where e->>'tipo' = 'compu') as sin_compu
       from partidas p
      where p.juego = p_juego
        and p.jugadores @> jsonb_build_array(jsonb_build_object('usuario', p_jugador::text))
@@ -581,6 +582,12 @@ returns jsonb language sql stable security definer set search_path = public as $
            row_number() over (order by jugada desc) as reciente,
            row_number() over (order by jugada) - row_number() over (partition by gane order by jugada) as grupo
       from mias
+  ), humanas as (
+    -- los logros solo cuentan partidas sin la computadora
+    select * from mias where sin_compu
+  ), orden_h as (
+    select gane, row_number() over (order by jugada) - row_number() over (partition by gane order by jugada) as grupo
+      from humanas
   ), rivales as (
     select r.usuario, count(*) as partidas,
            count(*) filter (where m.gane) as mias,
@@ -599,6 +606,18 @@ returns jsonb language sql stable security definer set search_path = public as $
     'segundos', (select coalesce(sum(duracion_s), 0) from mias),
     'mejor_racha', (select coalesce(max(c), 0) from (select count(*) as c from orden where gane group by grupo) x),
     'racha', (select count(*) from orden where gane and reciente < coalesce((select min(reciente) from orden where not gane), 2147483647)),
+    'logros', jsonb_build_object(
+      'partidas', (select count(*) from humanas),
+      'victorias', (select count(*) from humanas where gane),
+      'victorias_en_linea', (select count(*) from humanas where en_linea and gane),
+      'mejor_racha', (select coalesce(max(c), 0) from (select count(*) as c from orden_h where gane group by grupo) x),
+      'hazanas', (select coalesce(jsonb_object_agg(k, n), '{}'::jsonb)
+                    from (select h.key as k, sum(h.value::int) as n
+                            from humanas m
+                            cross join lateral jsonb_array_elements(m.jugadores) e
+                            cross join lateral jsonb_each_text(case when jsonb_typeof(e->'hazanas') = 'object' then e->'hazanas' else '{}'::jsonb end) h
+                           where e->>'usuario' = p_jugador::text
+                           group by h.key) x)),
     'hazanas', (select coalesce(jsonb_object_agg(k, n), '{}'::jsonb)
                   from (select h.key as k, sum(h.value::int) as n
                           from mias m
@@ -620,9 +639,13 @@ returns jsonb language sql stable security definer set search_path = public as $
   select jsonb_build_object(
     'jugador', j.id, 'nombre', j.nombre, 'creado', j.creado, 'avatar', j.avatar,
     'amigos', (select count(*) from amistades a where a.aceptada and (a.de = j.id or a.para = j.id)),
-    -- días distintos en que jugó, en hora del centro de México (para «Veterano»)
+    -- días distintos en que jugó, en hora del centro de México
     'dias', (select count(distinct (p.jugada at time zone 'America/Mexico_City')::date) from partidas p
               where p.jugadores @> jsonb_build_array(jsonb_build_object('usuario', j.id::text))),
+    -- los mismos días, pero solo con partidas sin la computadora (para el logro)
+    'dias_logros', (select count(distinct (p.jugada at time zone 'America/Mexico_City')::date) from partidas p
+              where p.jugadores @> jsonb_build_array(jsonb_build_object('usuario', j.id::text))
+                and not exists (select 1 from jsonb_array_elements(p.jugadores) e where e->>'tipo' = 'compu')),
     'relacion', case when j.id = auth.uid() then 'yo'
                      when exists (select 1 from amistades a where a.aceptada and ((a.de = j.id and a.para = auth.uid()) or (a.para = j.id and a.de = auth.uid()))) then 'amigo'
                      when exists (select 1 from amistades a where a.de = auth.uid() and a.para = j.id) then 'enviada'
