@@ -100,6 +100,15 @@ Con Supabase configurado, además:
   Solo muestra cuentas, nunca las partidas de otros.
 - **Buzón:** solicitudes de amistad, «aceptó tu solicitud» e invitaciones a salas, en los dos juegos.
   Cada aviso nuevo sale además como aviso emergente la próxima vez que abras cualquiera de los dos.
+- **Modo espectador:** quien entra a una sala (por código, enlace o «Unirme» en Amigos) con la partida
+  empezada se queda mirando, hasta 8 personas. Ve la mesa desde el anfitrión sin ninguna carta escondida
+  (ni la del anfitrión) y no puede jugar ni reaccionar. Todos ven quién mira y el anfitrión lo puede
+  expulsar. Al terminar la partida (o si el anfitrión reparte otra vez) pasa a la mesa si hay lugar.
+  El protocolo de la sala subió a 2: anfitrión e invitados deben tener la misma versión.
+- **Tutorial:** «🎓 ¿Primera vez? Aprende a jugar» en el inicio. Es una partida contra una computadora
+  olvidadiza a 1 luna, con consejos que salen en el momento justo y marcan lo que explican (`Juegos.guia`
+  de `cuenta.js`, el mismo en Tercia). La mesa espera mientras hay un consejo abierto, no se guarda ni
+  cuenta para el ranking y se puede saltar. Al terminarlo el botón queda como «🎓 Tutorial».
 
 Lo que no protege todavía: el anfitrión registra el resultado, así que alguien que modifique la página
 podría inventar victorias. Para evitarlo, una función en el servidor puede repetir la partida con

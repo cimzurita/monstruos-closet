@@ -307,6 +307,7 @@ body.athome{overflow:hidden}
     <div class="two"><button class="btn" id="hGames">Partidas</button><button class="btn" id="hRank">Ranking</button></div>
     <div class="two"><button class="btn" id="hCfg">Ajustes</button><button class="btn" id="hRules">Reglas</button></div>
     <div class="two"><button class="btn" id="hFriends">👥 Amigos</button><button class="btn" id="hInbox">📬 Buzón</button></div>
+    <button class="btn" id="hTut">🎓 Tutorial</button>
     <button class="btn" id="hAcct">👤 Crear mi jugador</button>
   </div>
 </div>
@@ -403,7 +404,7 @@ body.athome{overflow:hidden}
 <script src="engine.js?v=10"></script>
 <script src="art.js?v=8"></script>
 <script src="supabase-config.js?v=8"></script>
-<script src="cuenta.js?v=10"></script>
+<script src="cuenta.js?v=11"></script>
 <script src="voz.js?v=9"></script>
 <script>
 {
@@ -414,7 +415,7 @@ const DIFFS=[['facil','Olvidadiza'],['normal','Normal'],['dificil','Perfecta']];
 const GOALS=[[0,'Según reglas'],[1,'1'],[2,'2'],[3,'3'],[4,'4']];
 const SECS=[[0,'Sin límite'],[15,'15 s'],[20,'20 s'],[30,'30 s'],[45,'45 s']];
 const STEP=1100,SHOW=2500,ANN=2100;
-const PROTO=1,PREFIX='monstruos-sala-',ALPHA='ABCDEFGHJKLMNPQRSTUVWXYZ';
+const PROTO=2,PREFIX='monstruos-sala-',ALPHA='ABCDEFGHJKLMNPQRSTUVWXYZ';
 const BEAT=2000,SILENT=10000,AWAY=60000;
 // identifica a este celular para regresar a su lugar si se cae la conexión
 const TOKEN=(()=>{try{let t=localStorage.getItem('monstruos-token');if(!t){t=Math.random().toString(36).slice(2)+Date.now().toString(36);localStorage.setItem('monstruos-token',t);}return t;}catch(e){return Math.random().toString(36).slice(2);}})();
@@ -448,6 +449,7 @@ const isOpen=id=>$(id).open;
 
 /* --- partida (sin conexión o anfitrión) --- */
 function newGame(seats,opt={}){
+  if(TUT&&!opt.tut){TUT=null;Juegos.guia.cerrar();}
   gen++;clearTimeout(timer);stopClock();
   paused=false;pendingFn=null;bubbles={};seenKeys=new Set();sel={card:null,target:null,guess:null};
   $('reacts').hidden=true;hideAnnounce();hideHome();
@@ -460,6 +462,51 @@ const myUid=()=>{const c=Juegos.cuenta();return c?c.id:null;};
 function offlineGame(bots,diff,goal){
   newGame([{name:'Tú',kind:'me',uid:myUid()},...NAMES.slice(0,bots).map(name=>({name,kind:'bot',diff}))],{goal});
 }
+/* --- tutorial: una partida corta contra una computadora olvidadiza con consejos en el momento justo --- */
+const TUTKEY='monstruos-tutorial';
+let TUT=null;   // {visto:Set}
+const tutHecho=()=>{try{return localStorage.getItem(TUTKEY)==='hecho';}catch(e){return false;}};
+function startTutorial(){
+  if(net){$('msgT').textContent='Estás en una sala';$('msgP').textContent='Sal de la sala para hacer el tutorial.';$('dMsg').showModal();return;}
+  document.querySelectorAll('dialog[open]').forEach(d=>d.close());
+  TUT={visto:new Set()};
+  newGame([{name:'Tú',kind:'me',uid:null},{name:'Lucía',kind:'bot',diff:'facil'}],{goal:1,tut:true});
+  S.tut=true;
+  tutCheck();
+}
+function endTutorial(marcar){
+  if(marcar)try{localStorage.setItem(TUTKEY,'hecho');}catch(e){}
+  TUT=null;Juegos.guia.cerrar();homeTut();
+}
+// el primero que se vea de la lista
+const vis=(...q)=>q.map(s=>typeof s==='string'?document.querySelector(s):s).find(x=>x&&x.getClientRects().length&&getComputedStyle(x).visibility!=='hidden')||null;
+const enMano=v=>V&&V.players[0].hand.some(id=>id>=0&&val(id)===v);
+const TIPS=[
+  {id:'hola',si:()=>true,titulo:'¡Bienvenido a Monstruos del Clóset!',texto:'Vas a jugar una partida corta contra <b>Lucía</b>, una computadora olvidadiza. Gana quien junte <b>1 luna</b>. Esta partida no se guarda ni cuenta para el ranking.',a:()=>null},
+  {id:'mano',si:()=>true,titulo:'Tu mano',texto:'Empiezas con <b>una carta</b>. En tu turno robas otra y juegas una de las dos. Ganas la ronda si tienes el monstruo <b>más alto</b> cuando se acaba el mazo, o si dejas <b>fuera</b> a todos.',a:()=>vis('#me')},
+  {id:'rivales',si:()=>true,titulo:'Tus rivales',texto:'Aquí ves a cada rival: sus lunas, sus cartas boca abajo y las que ya jugó.',a:()=>vis('#strip','#rivals')},
+  {id:'rey',si:()=>myMove()&&enMano(10),titulo:'Tienes al Rey Sombra (10)',texto:'Es la carta más alta, pero si queda a la vista <b>quedas fuera</b>. Nunca lo juegues y cuídate del Coco Usurpador (9) y de la Pelusa Adivina (1).',a:()=>vis('#me .hand')},
+  {id:'lampara',si:()=>myMove()&&enMano(0),titulo:'Tienes La Lamparita (0)',texto:'Es la más baja, pero <b>gana la ronda</b> si al final otro jugador tiene al Rey Sombra. Si nadie lo tiene, pierde.',a:()=>vis('#me .hand')},
+  {id:'turno',si:()=>myMove()&&V.phase==='play',titulo:'¡Es tu turno!',texto:'Cada carta dice lo que hace. <b>Toca la carta que vas a jugar</b>: te quedas con la otra.',a:()=>vis('#me .hand')},
+  {id:'elegir',si:()=>myMove()&&sel.card!=null&&MC.AIM[val(sel.card)]&&!!vis('#me .tgs'),titulo:'Elige a quién',texto:'Esta carta se juega contra alguien. Elige a quién y luego toca <b>«Jugar»</b>. Si te equivocaste de carta, toca «Cambiar de carta».',a:()=>vis('#me .tgs')},
+  {id:'adivina',si:()=>myMove()&&sel.card!=null&&val(sel.card)===1&&!!vis('#me .guess'),titulo:'Adivina su carta',texto:'Elige el número que crees que tiene. Si aciertas, <b>queda fuera</b> de la ronda. Fíjate en las cartas que ya se jugaron para adivinar mejor.',a:()=>vis('#me .guess')},
+  {id:'mesa',si:()=>V.players[0].played.length>0&&V.phase!=='over',titulo:'La mesa',texto:'En <b>«Mesa»</b> ves cuántas cartas quedan en el mazo, la <b>carta escondida</b> (se aparta al repartir) y lo último que pasó. Cambia entre «Mi carta» y «Mesa» cuando quieras.',a:()=>vis('#tabs [data-view=table]')},
+  {id:'sabe',si:()=>cfg.know&&V.phase!=='over'&&(V.know.length||V.nothave.length)>0&&!!vis('#knowBox'),titulo:'Lo que sabes',texto:'Aquí se anota lo que vas sabiendo de las cartas de los demás. Úsalo para adivinar con la Pelusa o para no arriesgarte.',a:()=>vis('#knowBox')},
+  {id:'fin',si:()=>V.phase==='over',titulo:'¡Terminaste el tutorial!',texto:'Quien gana una ronda se lleva una <b>luna</b> 🌙. En una partida normal gana quien junta 3 (2 si son 4 jugadores o más). Ya puedes jugar contra la computadora o <b>en línea con tus amigos</b>. Las reglas completas están en «Reglas».',a:()=>null,boton:'Terminar'}
+];
+function tutCheck(){
+  if(!TUT||!V||!S||!S.tut||Juegos.guia.abierta||!$('home').hidden)return;
+  const t=TIPS.find(t=>!TUT.visto.has(t.id)&&t.si());
+  if(!t)return;
+  TUT.visto.add(t.id);
+  Juegos.guia.mostrar({titulo:t.titulo,texto:t.texto,objetivo:t.a(),boton:t.boton,paso:'🎓 Tutorial',saltar:t.id!=='fin',
+    alCerrar:saltado=>{
+      if(saltado||t.id==='fin'){endTutorial(true);if(t.id==='fin'&&isOpen('dEnd'))$('dEnd').close();if(t.id==='fin')showHome();return;}
+      // si sigue otro consejo, la mesa espera; si no, sigue la partida
+      setTimeout(()=>{tutCheck();if(!Juegos.guia.abierta){release();if(myMove())armClock();}},60);
+    }});
+}
+function homeTut(){const b=$('hTut');if(b)b.textContent=tutHecho()?'🎓 Tutorial':'🎓 ¿Primera vez? Aprende a jugar';}
 // al terminar, el anfitrión (o quien jugó contra la computadora) guarda la partida con su repetición
 function saveGame(){
   const r=S.rec,c=Juegos.cuenta();
@@ -479,7 +526,7 @@ function saveGame(){
 // invitado: la partida que mandó el anfitrión al terminar
 let guestRep=null;
 // la pantalla se queda quieta mientras hay una ventana abierta (sin conexión) o el menú
-const held=()=>paused||(!(S&&S.online)&&['dSecret','dPeek','dRound','dEnd','dRules','dCfg'].some(isOpen));
+const held=()=>paused||(!(S&&S.online)&&S&&S.tut&&Juegos.guia.abierta)||(!(S&&S.online)&&['dSecret','dPeek','dRound','dEnd','dRules','dCfg'].some(isOpen));
 function later(fn,ms){clearTimeout(timer);const g=gen;timer=setTimeout(()=>{if(g!==gen)return;if(held()){pendingFn=fn;return;}fn();},ms);}
 function release(){if(held())return;const f=pendingFn;pendingFn=null;if(f)f();}
 // pausa en línea: alguien perdió la conexión y tiene 60 s para regresar
@@ -551,20 +598,39 @@ function viewFor(q){
   v.pause=a>=0?{p:(a-q+n)%n,left:Math.max(0,S.players[a].awayUntil-Date.now())}:null;
   return v;
 }
+// quien mira la partida ve la mesa desde el anfitrión, sin ninguna carta escondida ni lo que sabe cada quien
+function watchView(){
+  const v=viewFor(0),open=v.phase==='roundEnd'||v.phase==='over';
+  v.players.forEach(p=>{p.me=false;});
+  if(!open)v.players[0].hand=v.players[0].hand.map(()=>-1);
+  v.secret=null;v.know=[];v.nothave=[];
+  if(v.pending)v.pending.card=-1;
+  v.mira=true;return v;
+}
+const MAXMIRA=8;
+// al terminar (o al repartir otra vez) los que miraban pasan a la mesa si hay lugar
+function promoteWatchers(){
+  if(!net||net.role!=='host'||!net.watchers||!net.watchers.length)return false;
+  let moved=false;
+  while(net.watchers.length&&1+net.guests.length+net.bots.length<6){const w=net.watchers.shift();w.rematch=false;net.guests.push(w);moved=true;}
+  return moved;
+}
 function sync(){
-  if(S.phase==='over'&&!S.saved&&S.rec){S.saved=true;try{saveGame();}catch(e){}}
-  V=viewFor(0);render();afterView();
+  if(S.phase==='over'&&!S.saved&&S.rec&&!S.tut){S.saved=true;try{saveGame();}catch(e){}}
+  V=viewFor(0);render();afterView();tutCheck();
   if(S.online&&net&&net.role==='host'){
     S.players.forEach((pl,q)=>{
       if(pl.kind!=='remote')return;
       const g=net.guests.find(g=>g.conn.peer===pl.pid);
       if(g&&g.conn.open)g.conn.send({type:'state',v:viewFor(q)});
     });
+    if(net.watchers&&net.watchers.length){const v=watchView();net.watchers.forEach(w=>{if(w.conn.open)w.conn.send({type:'state',v});});}
+    if(S.phase==='over'&&promoteWatchers())lobbyChanged();
   }
 }
 /* --- reloj: sin conexión decide; en línea solo muestra el del anfitrión --- */
 function stopClock(){clearInterval(clock);clock=null;}
-function myMove(){return !RP&&V&&!V.pause&&!V.players[0].out&&((V.phase==='play'&&V.turn===0)||(V.phase==='decide'&&V.pending&&V.pending.p===0));}
+function myMove(){return !RP&&V&&!V.mira&&!V.pause&&!V.players[0].out&&((V.phase==='play'&&V.turn===0)||(V.phase==='decide'&&V.pending&&V.pending.p===0));}
 function armClock(){
   stopClock();
   if(!myMove()||!V.secs)return;
@@ -637,12 +703,12 @@ function renderIdle(){
 }
 function statusMsg(){
   const P=V.players,cur=P[V.turn];
-  if(V.phase==='over')return V.winner===0?'¡Ganaste la partida!':`${P[V.winner].name} ganó la partida.`;
-  if(V.phase==='roundEnd'){const w=V.result.winners;return w.includes(0)&&w.length===1?`¡Ganaste la ronda ${V.result.round}!`:`Ronda ${V.result.round}: ${andList(w.map(k=>P[k].me?'tú':P[k].name))} ${w.length>1?'ganan':'gana'} la luna.`;}
+  if(V.phase==='over')return P[V.winner].me?'¡Ganaste la partida!':`${P[V.winner].name} ganó la partida.`;
+  if(V.phase==='roundEnd'){const w=V.result.winners;return P[w[0]].me&&w.length===1?`¡Ganaste la ronda ${V.result.round}!`:`Ronda ${V.result.round}: ${andList(w.map(k=>P[k].me?'tú':P[k].name))} ${w.length>1?'ganan':'gana'} la luna.`;}
   if(V.pause){const a=V.players[V.pause.p];return `Pausa: ${a.name} perdió la conexión. Esperamos ${Math.ceil(V.pause.left/1000)} s a que regrese…`;}
-  if(V.phase==='decide')return V.pending&&V.pending.p===0?(V.pending.type==='aside'?'Decide si cambias tu carta por la escondida.':'Decide dónde regresas la carta.'):`${P[V.pending.p].name} está decidiendo…`;
+  if(V.phase==='decide')return V.pending&&V.pending.p===0&&P[0].me?(V.pending.type==='aside'?'Decide si cambias tu carta por la escondida.':'Decide dónde regresas la carta.'):`${P[V.pending.p].name} está decidiendo…`;
   if(V.phase==='done')return '';
-  if(P[0].out&&!cur.me)return `Estás fuera de esta ronda. Turno de ${cur.name}…`;
+  if(P[0].me&&P[0].out&&!cur.me)return `Estás fuera de esta ronda. Turno de ${cur.name}…`;
   return cur.me?'Tu turno: toca la carta que vas a jugar.':`Turno de ${cur.name}…`;
 }
 function render(){
@@ -655,16 +721,16 @@ function render(){
   $('tabs').hidden=false;
   $('tabs').querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===view)));
   $('tabs').querySelector('[data-view=hand]').classList.toggle('alert',myMove());
-  $('tabs').querySelector('[data-view=hand]').textContent=myMove()&&view!=='hand'?'Mi carta · ¡tu turno!':'Mi carta';
+  $('tabs').querySelector('[data-view=hand]').textContent=V.mira?`Cartas de ${P[0].name}`:myMove()&&view!=='hand'?'Mi carta · ¡tu turno!':'Mi carta';
   if(!my)sel={card:null,target:null,guess:null};
   const need=sel.card!=null&&MC.AIM[val(sel.card)]&&val(sel.card)!==10?legalFor(val(sel.card)):[];
   const done=V.phase==='done'&&V.last;
-  $('modeTag').textContent=`Ronda ${V.round} · ${V.goal} ${V.goal===1?'luna':'lunas'} para ganar`;
+  $('modeTag').textContent=`${V.mira?'👀 Mirando · ':''}Ronda ${V.round} · ${V.goal} ${V.goal===1?'luna':'lunas'} para ganar`;
   // estado
   const msg=statusMsg(),cur=P[V.turn];
   const clk=myMove()&&V.secs?`<span class="clock" id="clock"><span>${V.secs} s</span><span class="bar"><i></i></span></span>`:'';
   const res=open?'<button class="btn" data-x="result">Ver resultado</button>':'';
-  const rb=cfg.react?`<button class="btn rx" data-x="reacts" aria-expanded="${!$('reacts').hidden}">💬 Reaccionar</button>`:'';
+  const rb=cfg.react&&!V.mira?`<button class="btn rx" data-x="reacts" aria-expanded="${!$('reacts').hidden}">💬 Reaccionar</button>`:'';
   $('status').innerHTML=`<span class="dot" style="background:${col(cur.color)}"></span>${msg?`<span>${esc(msg)}</span>`:''}<small>${V.log[0]?esc(V.log[0]):''}</small>${res}${rb}${clk}`;
   if(clock)drawClock();
   // rivales
@@ -697,12 +763,13 @@ function render(){
   $('me').className='me '+(V.turn===0&&!open&&!me.out?'on':'');
   const w=me.hand.length>1?'min(44vw,280px)':'min(78vw,340px)';
   const hand=me.hand.map(id=>`<div class="cw">${cardBig(id,{btn:my,sel:sel.card===id,cls:sel.card!=null&&sel.card!==id?'dim':''})}</div>`).join('');
-  $('me').innerHTML=`${bubble(0)}<div class="mehead">${face(me.color,!me.out)}<b style="font:600 18px Fredoka,sans-serif">Tú</b>${moons(me.tokens,V.goal)}${badges(me)}<div class="sp"></div>
-      <div class="mhand"><span class="lbl">Tu mano</span><div class="minis">${me.hand.map(id=>cardMini(id)).join('')}</div></div>
+  $('me').innerHTML=`${bubble(0)}<div class="mehead">${face(me.color,!me.out)}<b style="font:600 18px Fredoka,sans-serif">${me.me?'Tú':esc(me.name)}</b>${moons(me.tokens,V.goal)}${badges(me)}<div class="sp"></div>
+      <div class="mhand"><span class="lbl">${me.me?'Tu mano':'Su mano'}</span><div class="minis">${me.hand.map(id=>cardMini(id)).join('')}</div></div>
       <div><span class="lbl">Jugadas</span><div class="minis">${me.played.map(id=>cardMini(id,{cls:done&&V.last.card===id?'flash':''})).join('')}</div></div></div>
-    <div class="hand full" style="--w:${w}">${hand||(me.out?'<p class="hint">Quedaste fuera en esta ronda.</p>':'')}</div>${actionPanel(my)}`;
+    <div class="hand full" style="--w:${w}">${hand||(me.out?`<p class="hint">${me.me?'Quedaste fuera':'Quedó fuera'} en esta ronda.</p>`:'')}</div>${V.mira?'<p class="hint">👀 Estás mirando: no ves las cartas escondidas de nadie. Entras a la mesa cuando termine la partida.</p>':''}${actionPanel(my)}`;
 }
 function actionPanel(my){
+  if(TUT)setTimeout(tutCheck,0);
   if(!my)return '';
   if(sel.card==null)return `<p class="hint">Toca la carta que vas a jugar; te quedas con la otra.</p>`;
   const v=val(sel.card),legal=legalFor(v);
@@ -776,7 +843,7 @@ function afterView(){
   }
   // vibra si te eliminan o si alguien queda a una luna de ganar
   const me=V.players[0];
-  if(me.out&&!seenKeys.has(key('o'+V.round))){seenKeys.add(key('o'+V.round));buzz(120);}
+  if(me.me&&me.out&&!seenKeys.has(key('o'+V.round))){seenKeys.add(key('o'+V.round));buzz(120);}
   V.players.forEach((p,k)=>{if(k>0&&p.tokens===V.goal-1&&!seenKeys.has(key('n'+k))){seenKeys.add(key('n'+k));buzz([80,60,80]);}});
 }
 function showPeek(){
@@ -806,7 +873,7 @@ function whyText(){
 function showRound(){
   if(V.phase==='over'){if(isOpen('dRound'))$('dRound').close();showEnd();return;}
   const P=V.players,r=V.result,guest=net&&net.role==='guest';
-  $('roundT').textContent=r.winners.length===1?(r.winners[0]===0?'¡Ganaste la ronda!':`Ronda para ${P[r.winners[0]].name}`):`Empate: ${andList(r.winners.map(k=>P[k].me?'tú':P[k].name))}`;
+  $('roundT').textContent=r.winners.length===1?(P[r.winners[0]].me?'¡Ganaste la ronda!':`Ronda para ${P[r.winners[0]].name}`):`Empate: ${andList(r.winners.map(k=>P[k].me?'tú':P[k].name))}`;
   $('roundP').textContent=whyText();
   $('roundList').innerHTML=P.map((p,k)=>({p,k})).sort((a,b)=>b.p.tokens-a.p.tokens).map(({p,k})=>`<li class="${r.winners.includes(k)?'first':''}">${face(p.color,r.winners.includes(k))}<b>${esc(p.me?'Tú':p.name)}</b>${p.out?'<small>Fuera</small>':`<span class="minis">${p.hand.map(id=>cardMini(id)).join('')}</span>`}${moons(p.tokens,V.goal)}</li>`).join('');
   $('roundAside').innerHTML=V.aside!=null?`La carta escondida era ${val(V.aside)} (${esc(cardName(val(V.aside)))}).`:'';
@@ -815,8 +882,8 @@ function showRound(){
 }
 function showEnd(){
   const P=V.players,w=P[V.winner],guest=net&&net.role==='guest';
-  $('endTitle').textContent=V.winner===0?'¡Ganaste!':`Ganó ${w.name}`;
-  $('endText').textContent=`Juntó ${w.tokens} ${w.tokens===1?'luna':'lunas'}. Última ronda: ${whyText()}`+(guest?' Pide la revancha o espera a que el anfitrión reparta otra vez.':'');
+  $('endTitle').textContent=w.me?'¡Ganaste!':`Ganó ${w.name}`;
+  $('endText').textContent=`Juntó ${w.tokens} ${w.tokens===1?'luna':'lunas'}. Última ronda: ${whyText()}`+(V.mira?' Ahora entras a la mesa: espera a que el anfitrión reparta.':guest?' Pide la revancha o espera a que el anfitrión reparta otra vez.':'');
   const rows=P.map((p,k)=>({p,k})).sort((a,b)=>(b.k===V.winner)-(a.k===V.winner)||b.p.tokens-a.p.tokens);
   let pos=0,prev=null;
   $('endRank').innerHTML=rows.map((r,i)=>{if(i===0||r.p.tokens!==prev||rows[i-1].k===V.winner&&i===1)pos=i+1;prev=r.p.tokens;return `<li class="${r.k===V.winner?'first':''}"><span class="pos">${pos}°</span>${face(r.p.color,r.k===V.winner)}<b>${esc(r.p.me?'Tú':r.p.name)}</b>${moons(r.p.tokens,V.goal)}</li>`;}).join('');
@@ -890,7 +957,7 @@ function netError(err){
 }
 function setErr(t){$('onErr').textContent=t||'';}
 function saveName(){const i=$('inName');if(i){cfg.name=i.value.trim().slice(0,16);saveCfg();}}
-function stopLocal(){gen++;clearTimeout(timer);stopClock();hideAnnounce();paused=false;pendingFn=null;bubbles={};S=null;V=null;['dEnd','dRound','dSecret','dPeek'].forEach(d=>{if(isOpen(d))$(d).close();});render();}
+function stopLocal(){if(TUT){TUT=null;Juegos.guia.cerrar();}gen++;clearTimeout(timer);stopClock();hideAnnounce();paused=false;pendingFn=null;bubbles={};S=null;V=null;['dEnd','dRound','dSecret','dPeek'].forEach(d=>{if(isOpen(d))$(d).close();});render();}
 function homeIfIdle(){if(!S&&!net)showHome();}
 function teardown(){if(!net)return;if(window.Voz)Voz.desconectar();const n=net;net=null;clearInterval(n.hb);try{n.peer.destroy();}catch(e){}headerRender();}
 function headerRender(){$('bOnline').textContent=net&&net.code?`Sala ${net.code}`:'Sala';$('bOnline').hidden=!net;Juegos.presencia();}
@@ -903,7 +970,7 @@ function lost(msg,title){
 function leaveRoom(){
   if(!net)return;
   if(net.role==='host'){
-    const gs=net.guests.slice(),peer=net.peer;clearInterval(net.hb);
+    const gs=net.guests.concat(net.watchers||[]),peer=net.peer;clearInterval(net.hb);
     gs.forEach(g=>{try{if(g.conn.open)g.conn.send({type:'bye'});}catch(e){}});
     Voz.desconectar();net=null;headerRender();setTimeout(()=>{try{peer.destroy();}catch(e){}},400);
     if(S&&S.online)stopLocal();
@@ -915,7 +982,7 @@ async function hostRoom(){
   try{await loadPeer();}catch(e){setErr(e.message);return;}await Juegos.prepararRed();
   if(net)return;
   stopLocal();
-  net={role:'host',guests:[],bots:[{diff:'normal'}],goal:0,secs:cfg.secs,ready:false,code:'',peer:null};
+  net={role:'host',guests:[],watchers:[],bots:[{diff:'normal'}],goal:0,secs:cfg.secs,ready:false,code:'',peer:null};
   openRoom(0);lobbyRender();headerRender();hideHome();
 }
 function openRoom(tries){
@@ -930,7 +997,7 @@ function openRoom(tries){
     Voz.conectar({peer,anfitrion:true,nombre:myName(),difundir:m=>{if(mine())net.guests.forEach(g=>{if(g.conn.open)g.conn.send(m);});}});
     lobbyChanged();if(!V)render();
     clearInterval(net.hb);
-    net.hb=setInterval(()=>{if(!mine())return;net.guests.slice().forEach(g=>{if(Date.now()-g.seen>SILENT){try{g.conn.close();}catch(e){}dropGuest(g.conn);}else if(g.conn.open)g.conn.send({type:'ping'});});},BEAT);
+    net.hb=setInterval(()=>{if(!mine())return;net.guests.concat(net.watchers||[]).forEach(g=>{if(Date.now()-g.seen>SILENT){try{g.conn.close();}catch(e){}dropGuest(g.conn);}else if(g.conn.open)g.conn.send({type:'ping'});});},BEAT);
   });
   peer.on('connection',conn=>onGuestConn(peer,conn));
   peer.on('disconnected',()=>{if(mine()&&!peer.destroyed)setTimeout(()=>{if(mine()&&peer.disconnected&&!peer.destroyed)try{peer.reconnect();}catch(e){}},2000);});
@@ -942,7 +1009,7 @@ function openRoom(tries){
 }
 function uniqueName(raw){
   let base=String(raw||'').trim().slice(0,16)||'Invitado',name=base,k=2;
-  const used=()=>[myName(),...net.guests.map(g=>g.name)].includes(name);
+  const used=()=>[myName(),...net.guests.map(g=>g.name),...(net.watchers||[]).map(w=>w.name)].includes(name);
   while(used())name=`${base} ${k++}`;
   return name;
 }
@@ -960,8 +1027,13 @@ function onGuestConn(peer,conn){
     if(old){if(Date.now()-old.seen>4000){net.guests.splice(net.guests.indexOf(old),1);try{old.conn.close();}catch(e){}}else tok='';}
     if(playing()){
       const q=tok?S.players.findIndex(p=>p.token===tok):-1;
-      if(q<0)return reject('La partida ya empezó. Únete cuando termine.');
-      return reattach(q,conn,tok);
+      if(q>=0)return reattach(q,conn,tok);
+      // la partida ya empezó: entra a mirarla y juega en la siguiente
+      if((net.watchers=net.watchers||[]).length>=MAXMIRA)return reject('La partida ya empezó y ya hay muchos mirando. Únete cuando termine.');
+      net.watchers.push({conn,name:uniqueName(m.name),seen:Date.now(),token:tok,uid:Juegos.validUid(m.uid)});
+      lobbyChanged();
+      try{conn.send({type:'state',v:watchView()});}catch(e){}
+      return;
     }
     if(1+net.guests.length+net.bots.length>=6)return reject('La mesa está llena.');
     net.guests.push({conn,name:uniqueName(m.name),seen:Date.now(),token:tok,uid:Juegos.validUid(m.uid)});
@@ -970,6 +1042,7 @@ function onGuestConn(peer,conn){
   conn.on('data',msg=>{
     if(!net||net.peer!==peer)return;
     const g=net.guests.find(g=>g.conn===conn);if(g)g.seen=Date.now();
+    const w=!g&&net.watchers&&net.watchers.find(w=>w.conn===conn);if(w){w.seen=Date.now();return;}   // quien mira no juega
     if(msg&&msg.type==='voz'){Voz.deInvitado(conn.peer,msg);return;}
     if(msg&&msg.type==='revancha'){if(g&&!g.rematch&&S&&S.phase==='over'){g.rematch=true;lobbyChanged();}return;}
     if(!msg||typeof msg!=='object'||!S||!S.online)return;
@@ -1003,6 +1076,8 @@ function reattach(q,conn,tok){
 }
 function dropGuest(conn){
   if(!net||net.role!=='host')return;
+  const wk=net.watchers?net.watchers.findIndex(w=>w.conn===conn):-1;
+  if(wk>=0){net.watchers.splice(wk,1);lobbyChanged();return;}
   const k=net.guests.findIndex(g=>g.conn===conn);
   if(k<0)return;
   net.guests.splice(k,1);Voz.quitar(conn.peer);
@@ -1019,6 +1094,14 @@ function dropGuest(conn){
 }
 function kick(pid){
   if(!net||net.role!=='host')return;
+  const wk=net.watchers?net.watchers.findIndex(w=>w.conn.peer===pid):-1;
+  if(wk>=0){
+    const w=net.watchers.splice(wk,1)[0];net.kickAsk=null;
+    (net.banned=net.banned||new Set());if(w.token)net.banned.add(w.token);
+    try{if(w.conn.open)w.conn.send({type:'kicked'});}catch(e){}
+    setTimeout(()=>{try{w.conn.close();}catch(e){}},600);
+    lobbyChanged();return;
+  }
   const k=net.guests.findIndex(g=>g.conn.peer===pid);
   net.kickAsk=null;
   if(k<0){lobbyChanged();return;}
@@ -1045,7 +1128,9 @@ function lobbyChanged(){
   if(!net||net.role!=='host')return;
   if(!V)render();
   const players=lobbySeats();
-  net.guests.forEach((g,i)=>{if(g.conn.open)g.conn.send({type:'lobby',code:net.code,goal:net.goal,secs:net.secs,players,you:i+1,playing:playing()});});
+  const mirando=(net.watchers||[]).map(w=>w.name);
+  net.guests.forEach((g,i)=>{if(g.conn.open)g.conn.send({type:'lobby',code:net.code,goal:net.goal,secs:net.secs,players,you:i+1,playing:playing(),mirando});});
+  (net.watchers||[]).forEach(w=>{if(w.conn.open)w.conn.send({type:'lobby',code:net.code,goal:net.goal,secs:net.secs,players,you:-1,playing:playing(),mirando,mira:true});});
   Voz.repartir();
   const quien=net.guests.filter(g=>g.rematch).map(g=>g.name);
   net.guests.forEach(g=>{if(g.conn.open)g.conn.send({type:'revancha',quien});});
@@ -1054,6 +1139,7 @@ function lobbyChanged(){
 function deal(){
   if(!net||net.role!=='host'||!net.ready)return;
   net.shareNote='';
+  promoteWatchers();
   const total=1+net.guests.length+net.bots.length;
   if(total<2||total>6)return;
   const used=new Set([myName(),...net.guests.map(g=>g.name)]),free=NAMES.filter(x=>!used.has(x));
@@ -1129,7 +1215,7 @@ $('bLostExit').onclick=()=>{if(rejoin)clearTimeout(rejoin.t);rejoin=null;if(net)
 $('dLost').addEventListener('cancel',e=>e.preventDefault());
 function cleanLobby(m){
   const A=Array.isArray(m.players)?m.players.slice(0,6):[];
-  return {secs:Number.isInteger(m.secs)&&m.secs>=0&&m.secs<=120?m.secs:0,code:String(m.code||'').slice(0,4),goal:Number.isInteger(m.goal)&&m.goal>=0&&m.goal<=4?m.goal:0,you:Number.isInteger(m.you)?m.you:-1,playing:!!m.playing,
+  return {mira:!!m.mira,mirando:Array.isArray(m.mirando)?m.mirando.slice(0,MAXMIRA).map(x=>String(x??'').slice(0,24)):[],secs:Number.isInteger(m.secs)&&m.secs>=0&&m.secs<=120?m.secs:0,code:String(m.code||'').slice(0,4),goal:Number.isInteger(m.goal)&&m.goal>=0&&m.goal<=4?m.goal:0,you:Number.isInteger(m.you)?m.you:-1,playing:!!m.playing,
     players:A.map(p=>(p=p||{},{name:String(p.name??'').slice(0,24),kind:p.kind==='bot'?'bot':p.kind==='me'?'me':'remote',diff:DIFFS.some(d=>d[0]===p.diff)?p.diff:'normal'}))};
 }
 // un invitado nunca confía en la forma de lo que llega
@@ -1147,7 +1233,7 @@ function cleanView(v){
   const pd=v.pending&&typeof v.pending==='object'?{p:I(v.pending.p,0,n-1,0),type:v.pending.type==='aside'?'aside':'top',card:id(v.pending.card)}:null;
   const sc=v.secret&&typeof v.secret==='object'?{seq:I(v.secret.seq,0,1e9,0),title:T(v.secret.title,80),text:T(v.secret.text,200),cards:A(v.secret.cards,3).map(pid),duel:v.secret.duel&&typeof v.secret.duel==='object'?{mine:pid(v.secret.duel.mine),theirs:pid(v.secret.duel.theirs),foe:T(v.secret.duel.foe,24),res:['win','lose','tie'].includes(v.secret.duel.res)?v.secret.duel.res:'tie'}:null}:null;
   const rs=v.result&&typeof v.result==='object'?{winners:A(v.result.winners,6).map(x=>I(x,0,n-1,0)),why:['last','lamp','high','tie'].includes(v.result.why)?v.result.why:'high',round:I(v.result.round,0,999,0)}:null;
-  return {online:true,gid:T(v.gid,12),tick:I(v.tick,0,1e9,0),round:I(v.round,0,999,0),goal:I(v.goal,1,9,2),secs:I(v.secs,0,120,0),
+  return {online:true,mira:!!v.mira,gid:T(v.gid,12),tick:I(v.tick,0,1e9,0),round:I(v.round,0,999,0),goal:I(v.goal,1,9,2),secs:I(v.secs,0,120,0),
     phase:['play','decide','done','roundEnd','over'].includes(v.phase)?v.phase:'play',turn:I(v.turn,0,n-1,0),players,deck:I(v.deck,0,21,0),
     aside:v.aside==null?null:id(v.aside),asideUp:A(v.asideUp,2).map(pid),log:A(v.log,8).map(s=>T(s,220)),last:L,pending:pd,secret:sc,
     know:A(v.know,6).map(k=>({p:I(k&&k.p,1,n-1,1),card:pid(k&&k.card)})),nothave:A(v.nothave,6).map(k=>({p:I(k&&k.p,1,n-1,1),values:A(k&&k.values,11).map(x=>I(x,0,10,0))})),
@@ -1205,6 +1291,9 @@ function lobbyRender(){
       rows+=seatRow(COLORS[i],g.name,ask
         ?`<div class="ctl"><small>¿Expulsar a ${esc(g.name)}?${playing()?' La computadora jugará en su lugar.':''}</small><span class="row" style="margin:0;gap:6px"><button class="btn" data-on="kno">No</button><button class="btn danger" data-on="kyes" data-p="${pid}">Sí, expulsar</button></span></div>`
         :`<small>Conectado</small><button class="btn" data-on="kask" data-p="${pid}" aria-label="Expulsar a ${esc(g.name)}">Expulsar</button>`);});
+    const mira=(net.watchers||[]).map(w=>{const pid=esc(w.conn.peer),ask=net.kickAsk===w.conn.peer;
+      return `<div class="seat"><span aria-hidden="true">👀</span><b>${esc(w.name)}</b>${ask?`<div class="ctl"><small>¿Expulsar a ${esc(w.name)}?</small><span class="row" style="margin:0;gap:6px"><button class="btn" data-on="kno">No</button><button class="btn danger" data-on="kyes" data-p="${pid}">Sí, expulsar</button></span></div>`
+        :`<small>Mirando</small><button class="btn" data-on="kask" data-p="${pid}" aria-label="Expulsar a ${esc(w.name)}">Expulsar</button>`}</div>`;}).join('');
     net.bots.forEach((b,i)=>rows+=seatRow(COLORS[net.guests.length+i],`Computadora ${i+1}`,
       `<div class="ctl"><div class="seg" role="group" aria-label="Memoria de la computadora ${i+1}">${DIFFS.map(([k,l])=>`<button aria-pressed="${b.diff===k}" data-on="bd" data-k="${i}" data-d="${k}">${l}</button>`).join('')}</div><button class="btn" data-on="br" data-k="${i}" aria-label="Quitar la computadora ${i+1}">Quitar</button></div>`));
     body.innerHTML=`<p style="margin:0;text-align:center">Código de la sala</p><div class="code">${net.ready?esc(net.code):'····'}</div>
@@ -1212,6 +1301,7 @@ function lobbyRender(){
       ${net.ready?`<div class="row" style="justify-content:center;margin:6px 0 0"><button class="btn pri" data-on="share">🔗 Compartir enlace</button><button class="btn" data-on="friends">👥 Invitar amigos</button></div>${net.shareNote?`<small class="hint" style="word-break:break-all">${esc(net.shareNote)}</small>`:''}`:''}
       <div class="opts"><div><b>Mesa: ${total} de 6</b><div class="lobby">${rows}</div>
         <button class="btn" data-on="ba" ${total>=6?'disabled':''}>Agregar computadora</button>${total<2?'<small>Se necesitan al menos 2 jugadores.</small>':''}</div>
+      ${mira?`<div><b>Mirando la partida</b><div class="lobby">${mira}</div><small>Entran a la mesa cuando termine la partida, si hay lugar.</small></div>`:''}
       <div><b>Lunas para ganar</b><div class="seg">${GOALS.map(([k,l])=>`<button aria-pressed="${net.goal===k}" data-on="goal" data-g="${k}">${l}</button>`).join('')}</div></div>
       <div><b>Tiempo para cada jugada</b><div class="seg">${SECS.map(([k,l])=>`<button aria-pressed="${net.secs===k}" data-on="secs" data-s="${k}">${l}</button>`).join('')}</div><small>Si se acaba, la carta más baja de quien tiene el turno se juega sola.</small></div></div>`;
     row.innerHTML=`<button class="btn" data-on="leave">Cerrar sala</button><button class="btn" data-on="close">Volver</button><button class="btn pri" data-on="deal" ${total<2||!net.ready?'disabled':''}>${playing()?'Repartir de nuevo':'Repartir'}</button>`;
@@ -1220,12 +1310,13 @@ function lobbyRender(){
   if(net.state!=='connected'||!net.lobby)body.innerHTML=`<p>Conectando con la sala <b>${esc(net.code)}</b>…</p>`;
   else{
     const L=net.lobby;
-    const rows=L.players.map((p,i)=>seatRow(i===0?ME:COLORS[i-1],p.kind==='bot'?'Computadora':p.name+(i===L.you?' (tú)':''),`<small>${p.kind==='me'?'Anfitrión':p.kind==='bot'?diffName(p.diff):'Conectado'}</small>`)).join('');
+    const rows=L.players.map((p,i)=>seatRow(i===0?ME:COLORS[i-1],p.kind==='bot'?'Computadora':p.name+(i===L.you?' (tú)':''),`<small>${p.kind==='me'?'Anfitrión':p.kind==='bot'?diffName(p.diff):'Conectado'}</small>`)).join('')
+      +L.mirando.map(n=>`<div class="seat"><span aria-hidden="true">👀</span><b>${esc(n)}${L.mira&&n===cfg.name?' (tú)':''}</b><small>Mirando</small></div>`).join('');
     body.innerHTML=`<p style="margin:0;text-align:center">Sala</p><div class="code">${esc(L.code)}</div>
       <div class="opts"><div><b>Mesa: ${L.players.length} de 6</b><div class="lobby">${rows}</div></div>
       <div><b>Lunas para ganar:</b> ${L.goal?L.goal:'según las reglas'}</div>
       <div><b>Tiempo para cada jugada:</b> ${L.secs?L.secs+' s':'sin límite'}</div></div>
-      <small class="hint">${L.playing?'Partida en curso.':'Esperando a que el anfitrión reparta…'}</small>`;
+      <small class="hint">${L.mira?'👀 Estás mirando la partida. Entras a la mesa cuando termine.':L.playing?'Partida en curso.':'Esperando a que el anfitrión reparta…'}</small>`;
   }
   row.innerHTML=`<button class="btn" data-on="leave">Salir de la sala</button><button class="btn pri" data-on="close">Volver</button>`;
 }
@@ -1259,6 +1350,7 @@ $('dMsg').addEventListener('close',homeIfIdle);
 function showHome(){
   if(RP){Juegos.visor.cerrar();return;}   // salir de la repetición vuelve aquí
   $('reacts').hidden=true;hideAnnounce();
+  if(TUT&&Juegos.guia.abierta)Juegos.guia.cerrar();homeTut();
   if(S&&!S.online&&S.phase!=='over'&&!paused){paused=true;stopClock();}
   const cont=!!net||(!!V&&V.phase!=='over');
   $('hContinue').hidden=!cont;$('hContinue').textContent=net?'Volver a la sala':'Continuar partida';
@@ -1268,6 +1360,7 @@ function showHome(){
 function hideHome(){
   if($('home').hidden)return;
   $('home').hidden=true;document.body.classList.remove('athome');
+  if(TUT)setTimeout(tutCheck,0);
   if(paused){paused=false;if(pendingFn)release();else if(S)schedule();}
 }
 function segs(){
@@ -1303,6 +1396,8 @@ $('hRules').onclick=$('bRules').onclick=()=>{if(S&&!S.online)stopClock();$('dRul
 $('bCfgOk').onclick=()=>$('dCfg').close();
 $('bRulesOk').onclick=()=>$('dRules').close();
 $('bCancel').onclick=()=>$('dNew').close();
+$('hTut').onclick=()=>{if(V&&!V.online&&V.phase!=='over'&&!(S&&S.tut)&&!confirm('Se terminará la partida en curso. ¿Empezar el tutorial?'))return;startTutorial();};
+homeTut();
 $('bStart').onclick=()=>{$('dNew').close();offlineGame(pick.bots,pick.diff,pick.goal);};
 $('bSecOk').onclick=()=>$('dSecret').close();
 $('bSeeTable').onclick=()=>{$('dEnd').close();view='table';render();};
