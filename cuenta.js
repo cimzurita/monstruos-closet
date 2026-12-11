@@ -17,6 +17,7 @@ let J = null;                            // opciones del juego: {juego, verRepet
 const JUEGOS = { monstruos: { nombre: 'Monstruos del Clóset', ruta: 'monstruos-closet' }, tercia: { nombre: 'Tercia', ruta: 'tercia' } };
 let ses = leer(SES);
 let refreshing = null;
+let cuentaRota = '';                     // la sesión no corresponde a ningún jugador y no se pudo reparar
 
 function leer(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
 function escribir(k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
@@ -53,6 +54,7 @@ async function pedir(path, o = {}) {
 function guardarSesion(d, extra) {
   if (!d || !d.access_token) throw new Error('El servidor no devolvió la sesión.');
   const u = d.user || {};
+  if (!ses || ses.id !== u.id) cuentaRota = '';
   ses = Object.assign({}, ses && ses.id === u.id ? ses : {}, {
     access_token: d.access_token, refresh_token: d.refresh_token, expires_at: d.expires_at || Math.floor(Date.now() / 1000) + (d.expires_in || 3600),
     id: u.id || (ses && ses.id), anonimo: u.is_anonymous !== undefined ? !!u.is_anonymous : ses ? ses.anonimo : true
@@ -152,14 +154,28 @@ async function cambiarNombre(nombre) {
   await pedir('/rest/v1/jugadores?id=eq.' + ses.id, { method: 'PATCH', body: { nombre }, prefer: 'return=minimal' });
   ses.nombre = nombre; escribir(SES, ses); avisar();
 }
-// al abrir: confirma la sesión, el nombre y si ya tiene contraseña
+// La sesión debe tener su fila en «jugadores»: sin ella el servidor no la reconoce (amigos, partidas, buzón).
+// Pasa con sesiones de antes cuyo jugador se creó en otro celular o se borró. Si falta, se vuelve a crear.
+async function asegurarJugador() {
+  if (!ON || !ses || !ses.id || !ses.nombre) return;
+  const r = await pedir('/rest/v1/jugadores?select=nombre&id=eq.' + ses.id);
+  if (r && r[0]) { if (r[0].nombre !== ses.nombre) { ses.nombre = r[0].nombre; escribir(SES, ses); avisar(); } return; }
+  try { await pedir('/rest/v1/jugadores', { method: 'POST', body: { id: ses.id, nombre: ses.nombre }, prefer: 'return=minimal' }); }
+  catch (e) {
+    if (e.code === '23505') throw new Error(`Esta sesión no es la del jugador «${ses.nombre}». Cierra sesión y entra con tu nombre y contraseña.`);
+    throw e;
+  }
+}
+// al abrir: confirma la sesión, el nombre, si ya tiene contraseña y que su jugador exista
 async function revisarCuenta() {
   if (!ON || !ses) return;
   try {
     const u = await pedir('/auth/v1/user');
     ses.anonimo = !!u.is_anonymous;
     if (!ses.nombre) await cargarNombre();
-    escribir(SES, ses); avisar();
+    escribir(SES, ses);
+    try { await asegurarJugador(); } catch (e) { cuentaRota = e.message; }
+    avisar();
   } catch (e) {}
 }
 
@@ -262,8 +278,10 @@ const CSS = `
 .jdot.on{background:var(--good);box-shadow:0 0 0 3px #5fd39a40}
 .jbadge{display:inline-block;font-size:12px;font-weight:800;line-height:1.5;padding:0 7px;border-radius:99px;background:var(--bad,#ff6b5b);color:#fff;margin-left:4px;vertical-align:middle}
 .jbadge.on{background:var(--good);color:#06200f}
-.javisos[popover]{inset:auto;margin:0;border:0;padding:0;background:none;overflow:visible;color:inherit}
-.javisos{position:fixed;top:max(10px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:30;display:flex;flex-direction:column;gap:8px;width:min(94vw,460px)}
+/* centrados arriba; el mismo selector con [popover] gana a los estilos del navegador para popover */
+.javisos,.javisos[popover]{position:fixed;inset:max(10px,env(safe-area-inset-top)) 0 auto 0;margin:0 auto;transform:none;z-index:30;display:flex;flex-direction:column;gap:8px;width:min(94vw,460px);max-width:none;height:auto;border:0;padding:0;background:none;overflow:visible;color:inherit}
+.javisos:empty{display:none}
+dialog h2[autofocus]:focus{outline:none}
 .javiso{display:flex;flex-direction:column;gap:8px;padding:12px 14px;border-radius:14px;background:#221c2b;border:2px solid var(--acc);box-shadow:0 8px 24px #000a;color:var(--ink)}
 .javiso .row{margin:0;gap:6px;justify-content:flex-end}
 #jAmigosForm{margin-bottom:10px}
@@ -277,12 +295,12 @@ function montar() {
   div.innerHTML = `
 <dialog id="jCuenta"><h2 id="jCuentaT">Tu jugador</h2><div id="jCuentaBody"></div><p class="err" id="jCuentaErr" role="alert"></p><div class="row" id="jCuentaRow"></div></dialog>
 <dialog id="jPartidas"><h2>Mis partidas</h2><p class="hint" id="jPartidasNota" style="text-align:left;margin:0 0 8px"></p><ul class="jlist" id="jPartidasList"></ul><p class="err" id="jPartidasErr" role="alert"></p><div class="row"><button class="btn pri" data-jx="cerrar">Cerrar</button></div></dialog>
-<dialog id="jAmigos"><h2>Amigos</h2>
+<dialog id="jAmigos"><h2 tabindex="-1" autofocus>Amigos</h2>
   <div class="opts" id="jAmigosForm"><div><b>Agregar amigo</b><div style="display:flex;gap:8px;margin-top:6px"><input class="txt" id="jAmigoNombre" maxlength="16" autocomplete="off" autocapitalize="words" spellcheck="false" placeholder="Nombre de su jugador" aria-label="Nombre del jugador de tu amigo"><button class="btn pri" data-ja="agregar">Agregar</button></div><small id="jAmigoNota" aria-live="polite"></small></div></div>
   <ul class="jlist" id="jAmigosList"></ul><p class="err" id="jAmigosErr" role="alert"></p>
   <p class="hint" style="text-align:left;margin:8px 0 0">Tus amigos son los mismos en Monstruos del Clóset y en Tercia. Si están en una sala, puedes unirte desde aquí.</p>
   <div class="row"><button class="btn pri" data-jx="cerrar">Cerrar</button></div></dialog>
-<dialog id="jBuzon"><h2>Buzón</h2>
+<dialog id="jBuzon"><h2 tabindex="-1" autofocus>Buzón</h2>
   <ul class="jlist" id="jBuzonList"></ul><p class="err" id="jBuzonErr" role="alert"></p>
   <p class="hint" style="text-align:left;margin:8px 0 0">Solicitudes de amistad, respuestas e invitaciones a salas, de Monstruos del Clóset y de Tercia. Las invitaciones valen 10 minutos.</p>
   <div class="row"><button class="btn" data-ja="ir-amigos">👥 Amigos</button><button class="btn pri" data-jx="cerrar">Cerrar</button></div></dialog>
@@ -349,7 +367,8 @@ function pintarCuenta() {
   const pend = locales().filter(x => !x.subida).length, nota = pend ? ` Hay ${pend} ${pend === 1 ? 'partida' : 'partidas'} por subir.` : '';
   if (c && c.conClave && modoCuenta !== 'entrar-otra') {
     $('jCuentaT').textContent = c.nombre;
-    body.innerHTML = `<p style="margin-top:0">Entraste como <b>${esc(c.nombre)}</b>. Con tu nombre y contraseña entras desde cualquier celular, en Monstruos del Clóset y en Tercia.${nota}</p>`;
+    body.innerHTML = `<p style="margin-top:0">Entraste como <b>${esc(c.nombre)}</b>. Con tu nombre y contraseña entras desde cualquier celular, en Monstruos del Clóset y en Tercia.${nota}</p>`
+      + (cuentaRota ? `<p class="err">${esc(cuentaRota)}</p>` : '');
     row.innerHTML = `<button class="btn" data-ja="salir">Cerrar sesión</button><button class="btn pri" data-jx="cerrar">Listo</button>`;
     return;
   }
@@ -683,7 +702,10 @@ async function accionAmigos(q, a) {
   try {
     if (q === 'agregar') {
       const n = limpiarNombre($('jAmigoNombre').value);
-      const r = await pedir('/rest/v1/rpc/solicitar_amistad', { method: 'POST', body: { p_nombre: n } });
+      const pedirAmistad = () => pedir('/rest/v1/rpc/solicitar_amistad', { method: 'POST', body: { p_nombre: n } });
+      let r = await pedirAmistad();
+      // «no existe» también sale si mi propia sesión no tiene jugador: se repara y se intenta otra vez
+      if (r === 'no_existe') { await asegurarJugador(); r = await pedirAmistad(); }
       $('jAmigoNota').textContent = (RESP_AMISTAD[r] || (() => 'Listo.'))(n);
       if (r === 'enviada' || r === 'aceptada') $('jAmigoNombre').value = '';
     } else if (q === 'aceptar' || q === 'rechazar') {
@@ -706,7 +728,7 @@ async function accionAmigos(q, a) {
   finally { a.disabled = false; }
 }
 function abrirAmigos() {
-  $('jAmigoNota').textContent = ''; $('jAmigosErr').textContent = ''; quitarId = null;
+  $('jAmigoNota').textContent = ''; $('jAmigosErr').textContent = cuentaRota; quitarId = null;
   $('jAmigos').showModal();
   pintarAmigos();
   clearInterval(amigosT);
