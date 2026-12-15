@@ -51,7 +51,7 @@ header .sp{flex:1}
 .clock.low .bar i{background:var(--bad)}
 /* players */
 .rivals{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:10px}
-.rv{position:relative;background:#00000028;border:2px solid transparent;border-radius:16px;padding:10px;display:flex;flex-direction:column;gap:8px}
+.rv{position:relative;background:linear-gradient(180deg,#ffffff0c,#00000030);border:2px solid transparent;border-radius:16px;padding:10px;display:flex;flex-direction:column;gap:8px;box-shadow:inset 0 1px 0 #ffffff1c,inset 0 -3px 0 #0005,0 6px 14px #0006}
 .rv.on{border-color:var(--acc);background:#ffc93c12}
 .rv.out{opacity:.55}
 .rv.pick{border-color:#ffffff60;border-style:dashed;cursor:pointer}
@@ -86,11 +86,12 @@ header .sp{flex:1}
 .card.big.back{box-shadow:inset 0 0 0 4px #fbf7ee,0 4px 0 #0a0716}
 .card.big.back::after{width:40px;height:40px;box-shadow:inset -12px 6px 0 0 #ffe066}
 button.card.big:hover{transform:translateY(-4px)}
-.card.big.sel{transform:translateY(-12px);box-shadow:0 0 0 5px var(--c) inset,0 0 0 4px var(--acc),0 8px 0 #0a0716}
-.card.flash{animation:pop .4s ease-out}
+.card.big.sel{transform:translateY(-14px) rotateX(10deg);box-shadow:inset 0 0 0 3px #1b1612,inset 0 0 0 7px var(--c),inset 0 0 0 9px #1b1612,0 0 0 4px var(--acc),0 1px 0 #c3ab7d,0 3px 0 #7d6a48,0 5px 0 #2a2018,0 22px 24px #000d}
+.card.flash,.announce .card.big{animation:voltear .5s ease-out}
+@keyframes voltear{from{transform:perspective(600px) rotateY(-100deg) scale(.8)}60%{transform:perspective(600px) rotateY(12deg) scale(1.04)}to{transform:perspective(600px)}}
 .card.dim{opacity:.45}
 @keyframes pop{from{transform:scale(.5) rotate(-8deg)}to{transform:none}}
-@media(prefers-reduced-motion:reduce){.card.flash,.rv.hit{animation:none}.card{transition:none}}
+@media(prefers-reduced-motion:reduce){.card.flash,.announce .card.big,.rv.hit{animation:none}.card{transition:none}}
 /* centre */
 .mid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:12px;align-items:stretch}
 .panel{background:#00000028;border-radius:16px;padding:12px;display:flex;flex-direction:column;gap:8px}
@@ -168,21 +169,29 @@ dialog p,dialog li{font-size:16px}
 .hand.full .card.big svg{width:62cqw;height:62cqw}
 .hand.full .card.big .nm{font-size:9cqw}
 .hand.full .card.big .tx{display:block;font:700 5.6cqw/1.25 Nunito,sans-serif;padding:2cqw 5cqw 3cqw;text-align:center;color:#4a4060}
-.hand.full .card.big.sel{transform:translateY(-10px);box-shadow:0 0 0 3cqw var(--c) inset,0 0 0 5px var(--acc),0 10px 0 #0a0716}
+.hand.full .card.big.sel{transform:translateY(-12px) rotateX(10deg);box-shadow:inset 0 0 0 1.2cqw #1b1612,inset 0 0 0 3.4cqw var(--c),inset 0 0 0 4.4cqw #1b1612,0 0 0 5px var(--acc),0 1px 0 #c3ab7d,0 3px 0 #7d6a48,0 5px 0 #2a2018,0 22px 24px #000d}
 .card .tx{display:none}
 .tip{margin:0;text-align:center;color:var(--mute);font-size:14px}
 /* cartas con tinta */
-.card{background:radial-gradient(circle at 50% 38%,#f2e7c9,#dcc99f 72%,#c3ab7d);box-shadow:inset 0 0 0 2px #1b1612,inset 0 0 0 4px var(--c),inset 0 0 0 5px #1b1612,0 3px 0 #08060a;color:#241a12}
-.card.mini{box-shadow:inset 0 0 0 2px #1b1612,inset 0 0 0 3.5px var(--c),0 2px 0 #08060a}
+/* 2.5D: las cartas tienen grosor (sombras apiladas) y brillo de luz; se inclinan al tocarlas y se voltean al jugarse */
+.card{--grosor:0 1px 0 #c3ab7d,0 2px 0 #a88f62,0 3px 0 #7d6a48,0 4px 0 #2a2018,0 7px 10px #000b;background:linear-gradient(128deg,#ffffff70 0,#fff0 34%),radial-gradient(circle at 50% 38%,#f2e7c9,#dcc99f 72%,#c3ab7d);box-shadow:inset 0 0 0 2px #1b1612,inset 0 0 0 4px var(--c),inset 0 0 0 5px #1b1612,var(--grosor);color:#241a12}
+.card svg{filter:drop-shadow(0 2px 1px #0006)}
+.hand,.cards,.announce{perspective:900px}
+.card.mini{box-shadow:inset 0 0 0 2px #1b1612,inset 0 0 0 3.5px var(--c),0 1px 0 #a88f62,0 2px 0 #2a2018,0 4px 5px #000a}
 .card.mini b{font:400 15px/1 Creepster,cursive;color:#1b1612}
-.card.big{box-shadow:inset 0 0 0 3px #1b1612,inset 0 0 0 7px var(--c),inset 0 0 0 9px #1b1612,0 4px 0 #08060a}
+.card.big{box-shadow:inset 0 0 0 3px #1b1612,inset 0 0 0 7px var(--c),inset 0 0 0 9px #1b1612,var(--grosor)}
+button.card.big:hover{--grosor:0 1px 0 #c3ab7d,0 2px 0 #a88f62,0 3px 0 #7d6a48,0 4px 0 #2a2018,0 14px 18px #000c}
 .card.big .num{font:400 32px/1 Creepster,cursive;color:#1b1612;padding-left:8px}
 .card.big .nm{font:700 15px/1.05 Grenze,serif}
-.hand.full .card.big{box-shadow:inset 0 0 0 1.2cqw #1b1612,inset 0 0 0 3.4cqw var(--c),inset 0 0 0 4.4cqw #1b1612,0 6px 0 #08060a}
+.hand.full .card.big{box-shadow:inset 0 0 0 1.2cqw #1b1612,inset 0 0 0 3.4cqw var(--c),inset 0 0 0 4.4cqw #1b1612,var(--grosor)}
 .hand.full .card.big .num{font-size:17cqw;padding-left:6cqw}
 .hand.full .card.big .nm{font-size:10cqw}
 .hand.full .card.big .tx{color:#4a3a2a}
-.card.back,.card.big.back{background:radial-gradient(circle at 50% 45%,#3a3046,#1d1824 75%)}
+.card.back,.card.big.back{background:linear-gradient(128deg,#ffffff26 0,#fff0 40%),radial-gradient(circle at 50% 45%,#3a3046,#1d1824 75%)}
+.card.back{box-shadow:inset 0 0 0 2px #e8ddb5,0 1px 0 #2a2236,0 2px 0 #0d0a12,0 4px 5px #000a}
+.card.big.back{box-shadow:inset 0 0 0 4px #e8ddb5,0 1px 0 #2a2236,0 3px 0 #0d0a12,0 7px 10px #000b}
+/* el mazo: varias cartas apiladas */
+.card.back.deck{margin:0 9px 10px 0;box-shadow:inset 0 0 0 2px #e8ddb5,2px 2px 0 #0d0a12,3px 3px 0 #e8ddb5,5px 5px 0 #0d0a12,6px 6px 0 #e8ddb5,8px 8px 0 #0d0a12,9px 11px 10px #000b}
 .card.back::after{box-shadow:inset -4px 2px 0 0 #e8ddb5}
 .card.big.back::after{box-shadow:inset -12px 6px 0 0 #e8ddb5}
 .gbtn{background:#ecdfbf;color:#1b1612;font:400 20px Creepster,cursive}
@@ -311,7 +320,7 @@ body.athome{overflow:hidden}
     <div class="two"><button class="btn" id="hFriends">👥 Amigos</button><button class="btn" id="hInbox">📬 Buzón</button></div>
     <button class="btn" id="hTut">🎓 Tutorial</button>
     <button class="btn" id="hAcct">👤 Crear mi jugador</button>
-    <a class="btn" id="hHub" href="../juegos/" style="display:flex;align-items:center;justify-content:center;text-decoration:none">🏠 Todos los juegos</a>
+    <a class="btn" id="hHub" href="../juegos/" style="display:flex;align-items:center;justify-content:center;text-decoration:none;color:inherit">🏠 Todos los juegos</a>
   </div>
   <small class="ver" id="hVer" aria-live="polite"></small>
 </div>
@@ -409,7 +418,7 @@ body.athome{overflow:hidden}
 <script src="art.js?v=8"></script>
 <script src="supabase-config.js?v=8"></script>
 <script src="avatar.js?v=1"></script>
-<script src="../juegos/cuenta.js?v=15"></script>
+<script src="../juegos/cuenta.js?v=16"></script>
 <script src="voz.js?v=9"></script>
 <script>
 {
@@ -421,7 +430,7 @@ const GOALS=[[0,'Según reglas'],[1,'1'],[2,'2'],[3,'3'],[4,'4']];
 const SECS=[[0,'Sin límite'],[15,'15 s'],[20,'20 s'],[30,'30 s'],[45,'45 s']];
 const STEP=1100,SHOW=2500,ANN=2100;
 // la versión que se ve en el inicio: súbela junto con VERSION de sw.js ('monstruos-v…')
-const APP_VERSION='23';
+const APP_VERSION='24';
 const PROTO=2,PREFIX='monstruos-sala-',ALPHA='ABCDEFGHJKLMNPQRSTUVWXYZ';
 const BEAT=2000,SILENT=10000,AWAY=60000;
 // identifica a este celular para regresar a su lugar si se cae la conexión
@@ -1536,7 +1545,14 @@ document.addEventListener('keydown',e=>{
 $('refList').innerHTML=[10,9,8,7,6,5,4,3,2,1,0].map(v=>`<li><span class="card mini" style="--c:${COL[v]}"><b>${v}</b>${ART.art(v)}</span><span><b>${esc(cardName(v))}</b> (×${MC.COUNT[v]}): ${esc(MC.CARDS[v].text)}</span></li>`).join('');
 $('homeLogo').innerHTML=ART.art(5)+ART.art(10)+ART.art(4);
 document.querySelector('header h1 svg').outerHTML=ART.art(10);
-Juegos.init({juego:'monstruos',boton:'hAcct',botonAmigos:'hFriends',botonBuzon:'hInbox',sala:roomCode,unirse:joinFriend,verRepeticion:watchReplay,nombre:()=>cfg.name,
+// 2.5D: la carta bajo el dedo o el ratón se inclina hacia él (propiedad rotate, que se suma a transform)
+(()=>{const q=matchMedia('(prefers-reduced-motion: reduce)'),SEL='button.card.big',de=e=>e.target.closest&&e.target.closest(SEL);
+  document.addEventListener('pointermove',e=>{const b=de(e);if(!b||b.disabled||q.matches)return;
+    const r=b.getBoundingClientRect(),x=(e.clientX-r.left)/r.width-.5,y=(e.clientY-r.top)/r.height-.5,m=Math.hypot(x,y);if(m<.03)return;
+    b.style.transition='rotate .06s,transform .22s,box-shadow .22s';b.style.rotate=`${(-y).toFixed(3)} ${x.toFixed(3)} 0 ${Math.min(14,m*24).toFixed(1)}deg`;},{passive:true});
+  const suelta=e=>{const b=de(e);if(b){b.style.rotate='';b.style.transition='';}};
+  document.addEventListener('pointerout',suelta,{passive:true});document.addEventListener('pointerup',suelta,{passive:true});})();
+Juegos.init({juego:'monstruos',version:APP_VERSION,boton:'hAcct',botonAmigos:'hFriends',botonBuzon:'hInbox',sala:roomCode,unirse:joinFriend,verRepeticion:watchReplay,nombre:()=>cfg.name,
   modo:m=>{const g=+String(m).replace('lunas-','');return g?`${g} ${g===1?'luna':'lunas'}`:m;},
   alCambiar:c=>{if(c&&!cfg.name){cfg.name=c.nombre;saveCfg();}}});
 // cambié mi avatar: se ve en mi asiento y en la sala

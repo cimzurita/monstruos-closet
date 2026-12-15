@@ -152,7 +152,19 @@ const ART = {
     <path d="M37 22 l7 2 M63 19 l-7 3" fill="none" stroke-width="1.8"/>
     <path d="M44 40 q3 -3 6 0 q3 3 6 0" fill="none"/>`
 };
-const art = v => `<svg viewBox="0 0 100 100" aria-hidden="true"><defs><filter id="mcInk" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency="0.045" numOctaves="2" seed="7"/><feDisplacementMap in="SourceGraphic" scale="2.2"/></filter></defs><g filter="url(#mcInk)" stroke="${INK}" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round">${ART[v] || ''}</g></svg>`;
+// Volumen (2.5D): sobre cada figura rellena va una copia con un degradado de luz (brillo arriba, sombra abajo).
+// El degradado se define una sola vez en la página (no con display:none, que lo apaga en Chrome).
+function luces() {
+  if (typeof document === 'undefined' || document.getElementById('mcLuces')) return;
+  const d = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  d.id = 'mcLuces'; d.setAttribute('aria-hidden', 'true'); d.setAttribute('width', '0'); d.setAttribute('height', '0');
+  d.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden';
+  d.innerHTML = `<defs><linearGradient id="mcLuz" x1="0" y1="0" x2=".35" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".45"/><stop offset=".42" stop-color="#fff" stop-opacity="0"/>
+    <stop offset=".58" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".4"/></linearGradient></defs>`;
+  (document.body || document.documentElement).prepend(d);
+}
+const vol = s => { luces(); return s + `<g pointer-events="none" stroke="none">${s.replace(/fill="(?!none)[^"]*"/g, 'fill="url(#mcLuz)"').replace(/stroke(-width)?="[^"]*"/g, '')}</g>`; };
+const art = v => `<svg viewBox="0 0 100 100" aria-hidden="true"><defs><filter id="mcInk" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency="0.045" numOctaves="2" seed="7"/><feDisplacementMap in="SourceGraphic" scale="2.2"/></filter></defs><g filter="url(#mcInk)" stroke="${INK}" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round">${typeof document === 'undefined' ? ART[v] || '' : vol(ART[v] || '')}</g></svg>`;
 const api = { COL, ART, art, INK };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.MCArt = api;
 })(typeof window !== 'undefined' ? window : globalThis);
