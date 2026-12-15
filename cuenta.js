@@ -275,6 +275,8 @@ const CSS = `
 .jlist li>div{flex:1;min-width:0}
 .jlist b{display:block}
 .jlist small{display:block;color:var(--mute);overflow:hidden;text-overflow:ellipsis}
+.jarbol{max-height:min(60vh,540px);overflow:auto}.jarbol ul{list-style:none;margin:0;padding:0 0 0 12px;border-left:2px solid #ffffff22}
+.jarbol>ul{border:0;padding:0}.jarbol li{margin:6px 0}.jarbol .nodo{display:flex;align-items:center;gap:8px}.jarbol .nodo small{color:var(--mute)}
 .jlist .won{color:var(--good);font-weight:800}
 .jlist .btn{min-height:38px;padding:0 12px;font-size:14px;flex:none}
 .jtab{width:100%;border-collapse:collapse;font-size:15px}
@@ -379,6 +381,8 @@ function montar() {
   <p id="jAvatarNota" aria-live="polite"></p><p class="err" id="jAvatarErr" role="alert"></p>
   <div class="row"><button class="btn" data-jav="azar">🎲 Al azar</button><button class="btn" data-jx="cerrar">Cancelar</button><button class="btn pri" data-jav="guardar">Guardar</button></div></dialog>
 <div class="javisos" id="jAvisos" popover="manual" aria-live="polite"></div>
+<dialog id="jArbol"><h2 tabindex="-1" autofocus>Árbol del contagio</h2><div class="jarbol" id="jArbolBody"></div><p class="err" id="jArbolErr" role="alert"></p>
+  <div class="row"><button class="btn pri" data-jx="cerrar">Cerrar</button></div></dialog>
 <dialog id="jRanking"><h2>Ranking</h2><div id="jRankingBody"></div><p class="err" id="jRankingErr" role="alert"></p><div class="row"><button class="btn pri" data-jx="cerrar">Cerrar</button></div></dialog>
 <div class="jvisor" id="jVisor" hidden role="region" aria-label="Repetición">
   <div class="cap" id="jVisorCap" aria-live="polite"></div>
@@ -470,8 +474,10 @@ async function accion(a) {
   if (q === 'ir-amigos') { $('jBuzon').close(); abrirAmigos(); return; }
   if (q === 'avatar') { if ($('jCuenta').open) $('jCuenta').close(); return abrirAvatar(); }
   if (q === 'rank-vista') { rankVista = a.dataset.v; return pintarRanking(); }
+  if (q === 'arbol') return abrirArbol();
   if (['perfil', 'perfil-juego', 'perfil-agregar', 'perfil-aceptar'].includes(q)) {
     if (q === 'perfil' && $('jCuenta').open) $('jCuenta').close();
+    if (q === 'perfil' && $('jArbol').open) $('jArbol').close();
     return accionPerfil(q, a);
   }
   if (q === 'modo') { modoCuenta = a.dataset.m; pintarCuenta(); const f = $('jNombre') || $('jClave'); if (f) f.focus(); return; }
@@ -498,7 +504,7 @@ async function accion(a) {
       J.verRepeticion(rep, { asiento: Math.max(0, miAsiento(p)), partida: p });
     } catch (e) { $('jPartidasErr').textContent = e.message; }
     finally { a.disabled = false; }
-  } else if (q === 'cuenta') { ['jPartidas', 'jRanking', 'jAmigos', 'jBuzon', 'jPerfil'].forEach(d => { if ($(d).open) $(d).close(); }); abrir('cuenta'); }
+  } else if (q === 'cuenta') { ['jPartidas', 'jRanking', 'jAmigos', 'jBuzon', 'jPerfil', 'jArbol'].forEach(d => { if ($(d).open) $(d).close(); }); abrir('cuenta'); }
 }
 let listaActual = [];
 function fecha(s) {
@@ -552,11 +558,12 @@ async function pintarRanking() {
   if (!ON) { body.innerHTML = '<p>El ranking necesita las cuentas, que todavía no están configuradas en este juego.</p>'; return; }
   const t = temporadaActual(), ant = anteriorT(t);
   const vistas = [['temporada', 'Temporada'], ['anterior', nombreT(claveT(ant))], ['historico', 'Histórico'], ['victorias', 'Victorias']];
-  const seg = `<div class="seg" role="group" aria-label="Qué ranking">${vistas.map(([k, n]) => `<button aria-pressed="${k === rankVista}" data-ja="rank-vista" data-v="${k}">${esc(n)}</button>`).join('')}</div>`;
+  let seg = `<div class="seg" role="group" aria-label="Qué ranking">${vistas.map(([k, n]) => `<button aria-pressed="${k === rankVista}" data-ja="rank-vista" data-v="${k}">${esc(n)}</button>`).join('')}</div>`;
   body.innerHTML = seg + '<p class="hint">Cargando…</p>';
   const unete = c ? '' : '<p class="hint" style="text-align:left;margin:8px 0 0"><button class="jlink" data-ja="cuenta">Entra con tu jugador</button> para aparecer aquí.</p>';
   const nombre = x => `${cabeza(x.jugador, x.nombre, 28)}<button class="jlink" data-ja="perfil" data-id="${esc(x.jugador)}">${esc(x.nombre)}</button>`;
   try {
+    seg += await lineaOculto();
     if (rankVista === 'victorias') {
       const r = await pedir('/rest/v1/rpc/ranking', { method: 'POST', body: { p_juego: J.juego } });
       if (r && r.length) await avatares(r.map(x => x.jugador));
@@ -578,6 +585,36 @@ async function pintarRanking() {
       r.map(x => { const [i, d] = division(x.elo); return `<tr class="${c && x.jugador === c.id ? 'yo' : ''}${x.puesto ? '' : ' prov'}"><td>${x.puesto ? x.puesto : '–'}</td><td>${nombre(x)}${x.puesto ? '' : ' <small>provisional</small>'}</td>
         <td class="n"><span title="${d}">${i}</span> ${x.elo}</td><td class="n">${x.victorias} de ${x.partidas}</td></tr>`; }).join('')}</tbody></table>${nota}${unete}`;
   } catch (e) { body.innerHTML = seg; $('jRankingErr').textContent = e.message; }
+}
+// Jefe oculto de la semana: quién es solo se sabe cuando alguien le gana (o cuando termina la semana)
+async function lineaOculto() {
+  try {
+    const x = await pedir('/rest/v1/rpc/jefe_oculto_info', { method: 'POST', auth: !!cuenta(), body: {} });
+    const a = x && x.actual, b = x && x.anterior;
+    if (!a && !b) return '';
+    const n = s => `<b>${esc(s)}</b>`;
+    const hoy = !a ? '' : a.descubierto ? `🕵️ Jefe oculto de la semana: ${n(a.nombre)} (lo descubrió ${esc(a.por)})`
+      : '🕵️ Hay un jefe oculto esta semana y nadie lo ha descubierto: gana una partida en la que juegue para revelarlo.';
+    const ayer = b && b.nombre ? ` La semana pasada era ${n(b.nombre)}${b.descubierto ? '' : ' y nadie lo descubrió'}.` : '';
+    return `<p class="hint" style="text-align:left;margin:6px 0">${hoy}${ayer}</p>`;
+  } catch (e) { return ''; }               // sin la función todavía (esquema viejo)
+}
+// Árbol del contagio: desde las leyendas, quién contagió a quién
+async function abrirArbol() {
+  const body = $('jArbolBody');
+  $('jArbolErr').textContent = ''; body.innerHTML = '<p class="hint">Cargando…</p>';
+  if (!$('jArbol').open) $('jArbol').showModal();
+  try {
+    const r = await pedir('/rest/v1/rpc/arbol_contagio', { method: 'POST', body: {} }) || [];
+    if (!r.length) { body.innerHTML = '<p>Todavía no hay contagio.</p>'; return; }
+    await avatares(r.map(x => x.jugador));
+    const hijos = new Map();
+    for (const x of r) { const k = x.por || ''; if (!hijos.has(k)) hijos.set(k, []); hijos.get(k).push(x); }
+    const fecha = s => new Date(s).toLocaleDateString('es-MX', { day: 'numeric', month: 'short' });
+    const rama = (k, d) => d > 40 || !hijos.has(k) ? '' : `<ul>${hijos.get(k).map(x => `<li><div class="nodo">${cabeza(x.jugador, x.nombre, 26)}<button class="jlink" data-ja="perfil" data-id="${esc(x.jugador)}">${esc(x.nombre)}</button>
+      <small>${x.generacion ? `generación ${x.generacion} · ${fecha(x.cuando)}` : 'paciente cero'}</small></div>${rama(x.jugador, d + 1)}</li>`).join('')}</ul>`;
+    body.innerHTML = rama('', 0) + `<p class="hint" style="text-align:left;margin:8px 0 0">Te contagias al ganar una partida (sin la computadora) en la que juega alguien contagiado. ${r.length - 1} ${r.length === 2 ? 'contagiado' : 'contagiados'} hasta ahora.</p>`;
+  } catch (e) { body.innerHTML = ''; $('jArbolErr').textContent = e.message; }
 }
 function abrir(que, extra) {
   if (que === 'cuenta') { modoCuenta = 'entrar'; pintarCuenta(); $('jCuenta').showModal(); }
@@ -654,6 +691,10 @@ async function latir(activo) {
     const r = await pedir('/rest/v1/rpc/latido', { method: 'POST', keepalive: fuera, body: { p_juego: J.juego, p_sala: fuera ? null : salaActual(), p_activo: !fuera } });
     if (r && !fuera) {
       resumen = r; pintarBotonAmigos();
+      if ('marca' in r && cuenta()) {
+        const m = r.marca || '';
+        if (m !== miMarca()) { escribir(MKK, { id: cuenta().id, m }); window.dispatchEvent(new CustomEvent('juegos-avatar')); }
+      }
       (Array.isArray(r.nuevos) ? r.nuevos : (r.invitaciones || []).map(x => Object.assign({ tipo: 'invitacion' }, x))).forEach(avisoNuevo);
       if ($('jBuzon').open && Array.isArray(r.nuevos) && r.nuevos.length) pintarBuzon(true);
     }
@@ -946,6 +987,66 @@ const LOGROS_JUEGO = {
     ['🎯', 'Golpe final', 'Gana jugando una carta que no sea pieza', h.remata | 0, 1, 20, 'p']
   ]
 };
+// Logros con los jefes (los calcula el servidor en perfil.jefes), en tres grupos: el contagio, que empieza en
+// las leyendas (jefes fijos, como M4ff); lo de cada leyenda (ganarle y perder con ella), y los demás jefes
+// (de temporada, el oculto de cada semana) con Matagigantes y Embajador.
+function logrosJefes(p) {
+  const x = p.jefes;
+  if (!x) return null;
+  const c = x.contagio, gen = c ? c.generacion : null, leys = x.leyendas || [], varias = leys.length > 1;
+  const nombres = leys.map(l => l.nombre).join(' o ') || 'una leyenda';
+  const contagio = x.paciente_cero
+    ? [['🧫', 'Paciente cero', 'Eres el origen del contagio', 1, 1, 0, 'o']]
+    : [['🦠', 'Contagiado', `Gana una partida en la que juegue ${nombres} o alguien contagiado`, gen != null ? 1 : 0, 1, 20, 'p'],
+       ['🧪', 'Cepa pura', `Contágiate ganándole directamente a ${nombres}`, gen === 1 ? 1 : 0, 1, 40, 'o'],
+       ['😷', 'Asintomático', 'Juega 10 partidas con contagiados sin contagiarte', x.asintomatico | 0, 10, 15, 'b']];
+  contagio.push(['📣', 'Supercontagiador', 'Contagia a 5 jugadores (que tengan 5 partidas o más)', x.contagiados | 0, 5, 50, 'o'],
+                ['🧨', 'Brote', 'Contagia a 3 jugadores en un mismo día', x.brote | 0, 3, 30, 'p'],
+                ['🌳', 'Linaje', 'Que tus contagiados contagien a 3 jugadores', x.linaje | 0, 3, 40, 'o']);
+  const leyendas = [];
+  for (const l of leys) {
+    const n = l.nombre, de = varias ? ` (${n})` : '';
+    leyendas.push(
+      ['⚔️', 'Mataleyendas' + de, `Gana una partida en la que juegue ${n}`, l.victorias | 0, 1, 15, 'b'],
+      ['👑', `Némesis de ${n}`, `Gánale 10 partidas a ${n} (da el título)`, l.victorias | 0, 10, 50, 'o'],
+      ['🔥', 'Paliza' + de, `Gánale 3 seguidas a ${n}`, l.racha | 0, 3, 30, 'p'],
+      ['🔁', 'Desquite' + de, `${n} te ganó y le ganas la siguiente del mismo juego (en menos de 30 min)`, l.desquite | 0, 1, 25, 'p'],
+      ['🥈', 'Subcampeón' + de, `Queda segundo, sin empate, en una partida que ganó ${n} (3 o más en la mesa)`, l.subcampeon | 0, 1, 15, 'b'],
+      ['🏟️', 'En su terreno' + de, `Gánale a ${n} en el juego que más había jugado`, l.terreno | 0, 1, 25, 'p'],
+      ['🎯', 'Cazarrecompensas' + de, `Gánale a ${n} en 3 juegos distintos`, l.juegos_ganados | 0, 3, 40, 'o'],
+      ['🗡️', 'Verdugo' + de, `Deja fuera a ${n} o quítale algo (piezas, cartas de su tercia)`, l.golpes | 0, 1, 20, 'p'],
+      ['☠️', 'Verdugo implacable' + de, `Golpea a ${n} en 10 partidas`, l.golpes | 0, 10, 40, 'o'],
+      // cuando la leyenda nos gana
+      ['😵', 'Víctima' + de, `Pierde una partida que ganó ${n}`, l.derrotas | 0, 1, 5, 'b'],
+      ['🫡', 'Escudero' + de, `Juega 10 partidas que ganó ${n}`, l.derrotas | 0, 10, 20, 'p'],
+      ['🫠', 'Humillado' + de, `${n} te gana 3 seguidas`, l.racha_derrotas | 0, 3, 15, 'b'],
+      ['🙈', 'Ni la revancha' + de, `${n} te gana dos seguidas del mismo juego (en menos de 30 min)`, l.ni_revancha | 0, 1, 10, 'b'],
+      ['🤡', 'Bufón de la corte' + de, `Termina en ceros una partida que ganó ${n}`, l.en_ceros | 0, 1, 10, 'b'],
+      ['🧎', 'Pleitesía' + de, `Pierde con ${n} en 3 juegos distintos`, l.juegos_perdidos | 0, 3, 20, 'p'],
+      ['💥', 'En la mira' + de, `Que ${n} te deje fuera o te quite algo`, l.golpeado | 0, 1, 10, 'b']);
+  }
+  const jefes = [
+    ['🪓', 'Derrocador', 'Gana una partida en la que juegue el jefe de temporada de ese juego', x.derrocador | 0, 1, 20, 'p'],
+    ['🏹', 'Regicida', 'Gana 5 partidas en las que juegue un jefe de temporada', x.derrocador | 0, 5, 40, 'o'],
+    ['🛡️', 'Defensa del trono', 'Siendo jefe de temporada, gana 5 partidas de tu juego', x.defensa | 0, 5, 25, 'p'],
+    ['🕵️', 'Cazasombras', 'Gana una partida en la que juegue el jefe oculto de esa semana', x.cazasombras | 0, 1, 25, 'p'],
+    ['🥷', 'Agente encubierto', 'Sé el jefe oculto, juega 3 partidas o más esa semana y que nadie te gane', x.encubierto | 0, 1, 40, 'o'],
+    ['🐘', 'Matagigantes', 'Gánale a alguien con 150 de Elo más que tú (Elo histórico)', x.matagigantes | 0, 150, 40, 'o'],
+    ['🤝', 'Embajador', 'Que alguien juegue su primera partida contigo y llegue a 5', x.embajador | 0, 1, 20, 'p'],
+    ['🌟', 'Embajador estrella', 'Que 5 jugadores jueguen su primera partida contigo y lleguen a 5', x.embajador | 0, 5, 50, 'o']];
+  return { contagio, leyendas, jefes, nombres };
+}
+const logrosJefesTodos = p => { const g = logrosJefes(p); return g ? g.contagio.concat(g.leyendas, g.jefes) : []; };
+// Contagio, jefatura y jefe oculto en una línea del perfil
+function lineaJefes(p) {
+  const x = p.jefes, c = x && x.contagio;
+  if (!x) return '';
+  const b = [x.paciente_cero ? '🧫 Paciente cero' : '',
+    c && c.generacion > 0 ? `🦠 Contagiado · generación ${c.generacion}${c.por_nombre ? ` (de ${c.por_nombre})` : ''}` : '',
+    ...(x.jefe_ahora || []).map(k => `🏆 Jefe de temporada de ${JUEGOS[k] ? JUEGOS[k].nombre : k}`),
+    x.oculto_ahora ? '🕵️ Eres el jefe oculto de esta semana: que nadie te gane' : ''].filter(Boolean);
+  return `<p class="hint">${b.map(s => `<span class="jbadge on">${esc(s)}</span>`).join(' ')} <button class="jlink" data-ja="arbol">🌳 Árbol del contagio</button></p>`;
+}
 const TROFEOS = { b: ['🥉', 'Bronce'], p: ['🥈', 'Plata'], o: ['🥇', 'Oro'], x: ['💎', 'Platino'] };
 // el platino de un juego se gana al completar todos sus logros (no da puntos, como en PlayStation)
 function logrosDeJuego(k, h) {
@@ -954,7 +1055,7 @@ function logrosDeJuego(k, h) {
   return L.concat([['💎', `Platino de ${JUEGOS[k].nombre}`, 'Consigue todos los logros de este juego', L.filter(x => x[3] >= x[4]).length, L.length, 0, 'x']]);
 }
 function todosLosLogros(p) {
-  return logros(p).concat(...Object.keys(JUEGOS).map(k => logrosDeJuego(k, deLogros(p.juegos[k]).hazanas) || []));
+  return logros(p).concat(logrosJefesTodos(p), ...Object.keys(JUEGOS).map(k => logrosDeJuego(k, deLogros(p.juegos[k]).hazanas) || []));
 }
 const hecho = x => x[3] >= x[4];
 function resumenLogros(L) {
@@ -994,6 +1095,7 @@ function pintarPerfil() {
   body.innerHTML = `<div class="jptop">${av ? `<div class="javfig">${AV().dibujar(av)}</div>` : ''}<div>
     ${av && av.ti ? `<small class="jtitulo" style="text-align:left;max-width:none">${esc(AV().titulo(av.ti, nombreT))}</small>` : ''}
     <p class="hint">Juega desde ${esc(desde)} · ${p.amigos | 0} ${p.amigos === 1 ? 'amigo' : 'amigos'} ${rel}</p>
+    ${lineaJefes(p)}
     ${yo && av ? '<button class="btn" data-ja="avatar">🧍 Cambiar mi avatar</button>' : ''}</div></div>
     <div class="jpuntos" aria-label="Puntos y trofeos">
       <div><b>${R.puntos} G</b><small>puntos de logros</small></div>
@@ -1009,6 +1111,7 @@ function pintarPerfil() {
       : `<p class="hint" style="text-align:left">${yo ? 'Todavía no tienes' : 'Todavía no tiene'} partidas guardadas en ${esc(JUEGOS[perfilJuego].nombre)}.</p>`}
     ${LJ ? subLogros(`Logros de ${esc(JUEGOS[perfilJuego].nombre)}`, LJ) : ''}
     ${subLogros('Logros generales', L)}
+    ${(G => G ? subLogros('Contagio', G.contagio) + (G.leyendas.length ? subLogros(`Leyendas: ${esc(G.nombres)}`, G.leyendas) : '') + subLogros('Jefes y retos', G.jefes) : '')(logrosJefes(p))}
     <p class="hint" style="text-align:left;margin:8px 0 0">Los logros y sus premios solo cuentan partidas sin la computadora.</p>`;
 }
 function pintarElo(x) {
@@ -1059,19 +1162,23 @@ async function accionPerfil(q, a) {
 const AVK = 'juegos-avatar';
 const AV = () => window.Avatar;
 const avCache = new Map();               // id del jugador -> receta (null si no tiene)
+const mkCache = new Map();               // id del jugador -> marca (l leyenda, j jefe de temporada, c contagiado, '' nada)
+const MKK = 'juegos-marca';
+function miMarca() { const x = leer(MKK), c = cuenta(); return x && c && x.id === c.id ? x.m || '' : ''; }
+function conMarca(r, mk) { if (!r) return r; const o = Object.assign({}, r); if (mk) o.mk = mk; else delete o.mk; return o; }
 function miAvatar() {
-  const x = leer(AVK), c = cuenta();
-  if (!x || !x.r) return null;
-  return !x.id || !c || x.id === c.id ? x.r : null;
+  const x = leer(AVK), c = cuenta(), mk = miMarca();
+  if (!x || !x.r || !(!x.id || !c || x.id === c.id)) return mk && c && AV() ? conMarca(AV().deNombre(c.nombre), mk) : null;
+  return conMarca(x.r, mk);
 }
 function avatarDe(id, nombre) {
   const c = cuenta();
   if (c && id === c.id) { const m = miAvatar(); if (m) return m; }
   const r = id && avCache.get(id);
-  return r || (AV() ? AV().deNombre(nombre || id || '') : null);
+  return conMarca(r || (AV() ? AV().deNombre(nombre || id || '') : null), id && mkCache.get(id));
 }
 async function guardarAvatar(r) {
-  r = AV().normalizar(r);
+  r = AV().normalizar(r); delete r.mk;
   const c = cuenta();
   escribir(AVK, { id: c ? c.id : null, r });
   if (c) avCache.set(c.id, r);
@@ -1092,18 +1199,28 @@ async function traerMiAvatar() {
 async function avatares(ids) {
   if (!ON || !AV()) return;
   const faltan = [...new Set(ids.filter(id => validUid(id) && !avCache.has(id)))];
-  if (!faltan.length) return;
+  if (!faltan.length) return marcas(ids);
   try {
     const r = await pedir('/rest/v1/rpc/avatares', { method: 'POST', auth: !!cuenta(), body: { p_ids: faltan.slice(0, 100) } }) || [];
     for (const id of faltan) avCache.set(id, null);
-    for (const x of r) avCache.set(x.jugador, AV().normalizar(x.avatar));
+    for (const x of r) { const n = AV().normalizar(x.avatar); delete n.mk; avCache.set(x.jugador, n); }
   } catch (e) {}
+  await marcas(ids);
+}
+async function marcas(ids) {
+  const faltan = [...new Set(ids.filter(id => validUid(id) && !mkCache.has(id)))];
+  if (!ON || !faltan.length) return;
+  try {
+    const r = await pedir('/rest/v1/rpc/marcas', { method: 'POST', auth: !!cuenta(), body: { p_ids: faltan.slice(0, 100) } }) || [];
+    for (const id of faltan) mkCache.set(id, '');
+    for (const x of r) mkCache.set(x.jugador, x.marca || '');
+  } catch (e) {}                         // sin la función todavía (esquema viejo): sin marcas
 }
 const cabeza = (id, nombre, tam = 32) => AV() ? `<span class="jcab" aria-hidden="true">${AV().dibujar(avatarDe(id, nombre), { cabeza: true, tam, quieto: true, borde: '#ffffff40' })}</span>` : '';
 // premios ganados según el perfil (el propio o el de otro)
 function premiosPerfil(p) {
   if (!AV() || !p) return { premios: {}, titulos: [], de: {} };
-  const L = { g: logros(p) };
+  const L = { g: logros(p).concat(logrosJefesTodos(p)) };
   for (const k of Object.keys(JUEGOS)) L[k] = logrosDeJuego(k, deLogros(p.juegos && p.juegos[k]).hazanas) || [];
   const num = f => {
     const [k, h] = f.split('.');
@@ -1111,9 +1228,13 @@ function premiosPerfil(p) {
     return deLogros(p.juegos && p.juegos[k]).hazanas[h] | 0;
   };
   const camp = [...new Set(Object.values(p.juegos || {}).flatMap(x => (x && x.elo && x.elo.pasadas) || []).filter(t => t.puesto === 1 && t.clasificados >= 2).map(t => t.temporada))];
-  return AV().premiosDe(L, num, camp);
+  const x = p.jefes || {}, extra = (x.leyendas || []).filter(l => (l.victorias | 0) >= 10).map(l => 'nemesis:' + l.nombre);
+  if (x.paciente_cero) extra.push('paciente');
+  return AV().premiosDe(L, num, camp, extra);
 }
-const avatarDePerfil = p => { const P = premiosPerfil(p); return AV().soloGanado(p.avatar || (p.relacion === 'yo' && miAvatar()) || AV().deNombre(p.nombre), P.premios, P.titulos); };
+// la marca del perfil sale de sus datos de jefes (igual que la que da el servidor en marcas())
+const marcaDePerfil = p => { const x = p.jefes; return !x ? '' : x.paciente_cero ? 'l' : (x.jefe_ahora || []).length ? 'j' : x.contagio ? 'c' : ''; };
+const avatarDePerfil = p => { const P = premiosPerfil(p); return conMarca(AV().soloGanado(p.avatar || (p.relacion === 'yo' && miAvatar()) || AV().deNombre(p.nombre), P.premios, P.titulos), marcaDePerfil(p)); };
 
 // editor
 const ed = { r: null, P: null, tab: 'Cuerpo', nota: '' };
@@ -1175,7 +1296,7 @@ function pintarAvatar() {
     if (ed.tab === 'Accesorios') {
       const ts = P.titulos;
       h += `<div class="javg"><b>Título</b><div class="javops">${chip(!r.ti, 'data-jav="titulo" data-v=""', 'Sin título')}${ts.map(t => chip(r.ti === t, `data-jav="titulo" data-v="${esc(t)}"`, esc(A.titulo(t, nombreT)))).join('')}
-        ${ts.length ? '' : '<small class="javnota">Los títulos se ganan con el platino de cada juego y al quedar campeón de una temporada.</small>'}</div></div>`;
+        ${ts.length ? '' : '<small class="javnota">Los títulos se ganan con el platino de cada juego, al quedar campeón de una temporada y con 10 victorias contra una leyenda.</small>'}</div></div>`;
     }
   } else {
     for (const c of A.CAMPOS.filter(c => c.g === ed.tab)) {

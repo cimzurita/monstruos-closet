@@ -39,7 +39,7 @@ const cname = id => CARDS[val(id)].name;
 function newGame(seats, opt = {}) {
   const seed = Number.isInteger(opt.seed) ? opt.seed >>> 0 : Math.floor(Math.random() * 4294967296);
   const S = {
-    players: seats.map(s => ({ name: s.name, color: s.color, kind: s.kind, diff: s.diff || 'normal', pid: s.pid || null, tokens: 0, hand: [], played: [], out: false, shield: false, feats: {}, perdio: false, fueUltimo: false })),
+    players: seats.map(s => ({ name: s.name, color: s.color, kind: s.kind, diff: s.diff || 'normal', pid: s.pid || null, tokens: 0, hand: [], played: [], out: false, shield: false, feats: {}, golpes: {}, perdio: false, fueUltimo: false })),
     goal: goalFor(seats.length, opt.goal), round: 0, first: 0, you: opt.online ? -1 : 0, rs: seed | 0,
     online: !!opt.online, secs: opt.secs || 0, gid: Math.random().toString(36).slice(2, 8), tick: 0, log: [], phase: 'idle'
   };
@@ -98,6 +98,8 @@ function forgetHolder(S, j) { S.know.forEach(k => { for (const id in k) if (k[id
 
 // hazañas para los logros: cuántas veces le pasó algo a cada jugador en la partida
 function feat(S, j, k) { const f = S.players[j].feats || (S.players[j].feats = {}); f[k] = (f[k] || 0) + 1; }
+// golpes para los logros con los jefes: a quién dejó fuera o le tumbó algo cada jugador ({asiento: veces})
+function golpe(S, j, k) { if (j === k) return; const g = S.players[j].golpes || (S.players[j].golpes = {}); g[k] = (g[k] || 0) + 1; }
 function eliminate(S, j, why) {
   const p = S.players[j];
   p.out = true; p.shield = false;
@@ -186,11 +188,11 @@ function play(S, i, move) {
       const q = S.players[j], old = q.hand.pop();
       q.played.push(old); public_(S, old); forgetHolder(S, j);
       addLog(S, `${A(S, i, 'Juegas', 'juega')} ${nm}: ${j === i ? (i === S.you ? 'tiras tu propia carta' : 'tira su propia carta') : A(S, j, 'tiras', 'tira')}: ${cname(old)} (${val(old)}).`);
-      if (old === KING) { if (j !== i) feat(S, i, 'bruja10'); eliminate(S, j, 'por dejar al Rey Sombra a la vista'); break; }
+      if (old === KING) { if (j !== i) feat(S, i, 'bruja10'); golpe(S, i, j); eliminate(S, j, 'por dejar al Rey Sombra a la vista'); break; }
       let nw = null;
       if (S.deck.length) nw = S.deck.pop();
       else if (S.aside != null) { nw = S.aside; S.aside = null; if (j === i) p.reserva = nw; }   // tomó la escondida con su propia Bruja
-      if (nw == null) { eliminate(S, j, 'porque ya no hay cartas para robar'); break; }
+      if (nw == null) { golpe(S, i, j); eliminate(S, j, 'porque ya no hay cartas para robar'); break; }
       q.hand.push(nw);
       secret(S, j, 'Robaste otra carta', j === i ? 'Tu carta nueva:' : `${S.players[i].name} te hizo tirar tu carta. Tu carta nueva:`, [nw]);
       break;
@@ -207,8 +209,8 @@ function play(S, i, move) {
       secret(S, i, `Duelo con ${q.name}`, `${q.name} tiene ${cname(q.hand[0])} (${tv}); tú, ${cname(me)} (${mv}).`, [q.hand[0]], { mine: me, theirs: q.hand[0], foe: q.name, res });
       secret(S, t, `Duelo con ${p.name}`, `${p.name} tiene ${cname(me)} (${mv}); tú, ${cname(q.hand[0])} (${tv}).`, [me], { mine: q.hand[0], theirs: me, foe: p.name, res: inv[res] });
       if (mv === tv) { addLog(S, 'Empate: nadie queda fuera.'); S.know[i][q.hand[0]] = t; S.know[t][me] = i; S.last.note = 'tie'; }
-      else if (mv > tv) { eliminate(S, t, 'en el duelo'); S.last.note = 'win'; duelFeats(S, i, mv, t, tv); }
-      else { eliminate(S, i, 'en el duelo'); S.last.note = 'lose'; duelFeats(S, t, tv, i, mv); }
+      else if (mv > tv) { golpe(S, i, t); eliminate(S, t, 'en el duelo'); S.last.note = 'win'; duelFeats(S, i, mv, t, tv); }
+      else { golpe(S, t, i); eliminate(S, i, 'en el duelo'); S.last.note = 'lose'; duelFeats(S, t, tv, i, mv); }
       break;
     }
     case 2:
@@ -221,7 +223,7 @@ function play(S, i, move) {
       if (t == null) { noOne(); break; }
       const g = move.guess, q = S.players[t], hit = val(q.hand[0]) === g;
       addLog(S, `${A(S, i, 'Juegas', 'juega')} ${nm}: «¿${t === S.you ? 'tienes' : 'tiene ' + q.name} ${g === 0 ? 'La Lamparita' : 'el ' + g}?»`);
-      if (hit) { S.last.note = 'hit'; feat(S, i, 'pelusa'); if (g === 10) feat(S, i, 'pelusa10'); eliminate(S, t, 'por la adivinanza'); }
+      if (hit) { S.last.note = 'hit'; feat(S, i, 'pelusa'); if (g === 10) feat(S, i, 'pelusa10'); golpe(S, i, t); eliminate(S, t, 'por la adivinanza'); }
       else { S.last.note = 'miss'; addLog(S, '¡No!'); S.nothave.forEach(o => { if (!o[t].includes(g)) o[t].push(g); }); }
       break;
     }

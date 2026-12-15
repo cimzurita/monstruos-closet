@@ -73,18 +73,26 @@ const ITEMS = {
   reloj: { slot: 'muneca', n: 'Reloj', t: 'p', c: 1 },
   numeros12: { slot: 'aura', n: 'Los 12 números', t: 'o' },
   panuelo: { slot: 'cuello', n: 'Pañuelo', t: 'b', c: 1 },
-  baraja: { slot: 'traje', n: 'De baraja', t: 'x' }, corona3: { slot: 'cabeza', n: 'Corona de tres cartas', t: 'x' }, abanico: { slot: 'aura', n: 'Abanico de cartas', t: 'x' }
+  baraja: { slot: 'traje', n: 'De baraja', t: 'x' }, corona3: { slot: 'cabeza', n: 'Corona de tres cartas', t: 'x' }, abanico: { slot: 'aura', n: 'Abanico de cartas', t: 'x' },
+  // Jefes y contagio
+  cubrebocas: { slot: 'boca', n: 'Cubrebocas', t: 'p' },
+  coronajefe: { slot: 'cabeza', n: 'Corona de jefe', t: 'o' }
 };
-const SLOTS = [['cabeza', 'Cabeza'], ['frente', 'Frente'], ['cara', 'Lentes y antifaces'], ['oidos', 'Audífonos'], ['mejilla', 'Mejilla'], ['cuello', 'Cuello'], ['pecho', 'Pecho'],
+const SLOTS = [['cabeza', 'Cabeza'], ['frente', 'Frente'], ['cara', 'Lentes y antifaces'], ['oidos', 'Audífonos'], ['mejilla', 'Mejilla'], ['boca', 'Cubrebocas'], ['cuello', 'Cuello'], ['pecho', 'Pecho'],
   ['torso', 'Parte de arriba'], ['abrigo', 'Chamarra'], ['capa', 'Capa'], ['traje', 'Traje completo'], ['manos', 'Guantes'], ['muneca', 'Muñeca'], ['piernas', 'Parte de abajo'],
   ['calc', 'Calcetines'], ['calz', 'Calzado'], ['objeto', 'En la mano'], ['flotante', 'Flotando'], ['mascota', 'Mascota'], ['aura', 'Aura'], ['marco', 'Marco']];
-const TITULOS = { soberano: 'Soberano del Clóset', maestro: 'Maestro de las Tercias' };
+const TITULOS = { soberano: 'Soberano del Clóset', maestro: 'Maestro de las Tercias', paciente: 'Paciente cero' };
+// títulos con nombre: «nemesis:M4ff» = Némesis de M4ff (se gana con 10 victorias contra esa leyenda)
+const TITULO_NEMESIS = /^nemesis:[^<>&"]{2,16}$/;
+// marca que se ve en la cabeza: l = leyenda, j = jefe de temporada, c = contagiado (la pone el servidor)
+const MARCAS = { l: ['👑', 'Leyenda'], j: ['🏆', 'Jefe de temporada'], c: ['🦠', 'Contagiado'] };
 // Qué da cada logro (por su nombre; «g» son los generales). El platino de cada juego da además un título.
 const PREMIOS = {
   g: { 'Primera victoria': ['gane'], 'Diez victorias': ['deportiva'], 'Cincuenta victorias': ['capaoro'], 'En racha': ['llamitas'], 'Imparable': ['rayos'],
     'Con amigos': ['pulsera'], 'Cien partidas': ['gorra100'], 'De todo': ['pin'], 'Buena compañía': ['bufanda'], 'Nocturno': ['pijama', 'ppijama', 'gorrodormir'],
     'Remontada': ['guantesoro'], 'Veterano': ['gala'], 'Sala llena': ['audifonos'], 'Revancha cobrada': ['banda'], 'División Plata': ['marcoplata'],
-    'División Oro': ['marcooro'], 'División Diamante': ['marcodiamante'], 'Podio': ['medalla'], 'Campeón de temporada': ['trofeo'] },
+    'División Oro': ['marcooro'], 'División Diamante': ['marcodiamante'], 'Podio': ['medalla'], 'Campeón de temporada': ['trofeo'],
+    'Contagiado': ['cubrebocas'], 'Paciente cero': ['coronajefe'], 'Defensa del trono': ['coronajefe'] },
   monstruos: { 'Larga vida al Rey': ['corona'], 'Luz en la oscuridad': ['lamparita'], 'Usurpador': ['copa'], 'Pequeño pero bravo': ['pelusa'],
     'As bajo la manga': ['sombrerobruja', 'capagalaxia', 'runas', 'carta5'], 'Tan cerca': ['curita'], 'Coleccionista': ['cartas11'], 'Intocable': ['fantasma'],
     'Adivina': ['monoculo'], 'Ojo de águila': ['aguila'], 'Calcetín afortunado': ['calcetines'], 'Hechizo directo': ['varita'], 'Cambiazo maestro': ['duende'],
@@ -176,7 +184,8 @@ function normalizar(r) {
   }
   o.nv = {};
   for (const k in CRECE) if (r.nv && Number.isInteger(r.nv[k]) && r.nv[k] >= 1 && r.nv[k] <= 3) o.nv[k] = r.nv[k];
-  o.ti = typeof r.ti === 'string' && (TITULOS[r.ti] || /^campeon:\d{4}-T[1-4]$/.test(r.ti)) ? r.ti : '';
+  o.ti = typeof r.ti === 'string' && (TITULOS[r.ti] || /^campeon:\d{4}-T[1-4]$/.test(r.ti) || TITULO_NEMESIS.test(r.ti)) ? r.ti : '';
+  if (MARCAS[r.mk]) o.mk = r.mk;
   return o;
 }
 // quita lo que no se ha ganado. premios: {id: nivel} (lo libre siempre está); titulos: [ids]
@@ -272,6 +281,7 @@ function dibujar(receta, o = {}) {
   L.push(nariz());
   L.push(boca());
   L.push(vello());
+  if (has('boca')) L.push(cubrebocas());
   L.push(peloFrente());
   if (has('frente')) L.push(frente(ro.frente.id));
   if (has('mejilla')) L.push(`<g transform="rotate(-20 122 96)"><rect x="112" y="91" width="20" height="9" rx="4" fill="#f7d7b0" stroke="#d9b48a"/><rect x="119" y="91" width="6" height="9" fill="#efc79a"/><circle cx="114.5" cy="95.5" r=".8" fill="#c9a074"/><circle cx="129.5" cy="95.5" r=".8" fill="#c9a074"/></g>`);
@@ -289,6 +299,10 @@ function dibujar(receta, o = {}) {
     + (has('marco') ? '' : `<circle cx="100" cy="70" r="59" fill="none" stroke="${o.borde || '#ffffff55'}" stroke-width="5"/>`);
   else s += L.join('');
   if (o.triste) s += `<circle cx="100" cy="70" r="61" fill="#0008"/>`;
+  if (r.mk && !o.sinMarca) {
+    const [x, y, k] = o.cabeza ? [139, 33, 23] : [172, 26, 22];
+    s += `<g aria-label="${MARCAS[r.mk][1]}"><circle cx="${x}" cy="${y}" r="${k}" fill="#151515d0" stroke="#fff" stroke-width="2"/><text x="${x}" y="${y + k * .38}" text-anchor="middle" font-size="${k * 1.15}">${MARCAS[r.mk][0]}</text></g>`;
+  }
   return s + '</svg>';
 
   /* ---- partes ---- */
@@ -346,6 +360,9 @@ function dibujar(receta, o = {}) {
     else s += `<ellipse cx="100" cy="93" rx="4.6" ry="3.4" fill="${c}"/>`;
     if (r.pna) s += `<circle cx="105.5" cy="96" r="2.2" fill="none" stroke="${METAL[r.arc][1]}" stroke-width="1.4"/>`;
     return s + '</g>';
+  }
+  function cubrebocas() {
+    return `<path d="M76 98 L62 88 M124 98 L138 88 M77 110 L63 104 M123 110 L137 104" stroke="#dfeaf5" stroke-width="2" fill="none"/><path d="M75 95 Q100 88 125 95 L123 112 Q100 124 77 112Z" fill="#eef6ff" stroke="#9fc3e6" stroke-width="1.6"/><path d="M79 101 Q100 96 121 101 M79 107 Q100 104 121 107" stroke="#bcd7f0" stroke-width="1.4" fill="none"/>`;
   }
   function boca() {
     const lab = r.lab >= 0 ? MAQ[r.lab] : null, st = lab || '#5a2b25';
@@ -537,6 +554,7 @@ function dibujar(receta, o = {}) {
         const n = nivel('corona'), m = n === 3 ? grad('cs', ['#4b2a6e', '#151515', '#4b2a6e']) : oro, gem = n === 1 ? '' : [[86, 30], [100, 24], [114, 30]].map(([x, y], k) => `<circle cx="${x}" cy="${y}" r="${k === 1 ? 4.2 : 3.2}" fill="${['#e74c3c', '#3d8bff', '#2ecc71'][k]}"${n === 3 ? ' class="av-brilla"' : ''}/>`).join('');
         return `<g${n === 3 ? ' class="av-flota"' : ''}><path d="M70 40 L72 14 L86 28 L100 8 L114 28 L128 14 L130 40Z" fill="${m}" stroke="${n === 3 ? '#9b59b6' : '#b8860b'}" stroke-width="2"/><rect x="69" y="36" width="62" height="8" rx="3" fill="${m}" stroke="${n === 3 ? '#9b59b6' : '#b8860b'}" stroke-width="1.6"/>${gem}${n === 3 ? estrella(132, 12, 4.5, '#e0c3ff', ' class="av-chispa"') + estrella(66, 20, 3.5, '#e0c3ff', ' class="av-chispa d2"') : ''}</g>`;
       }
+      case 'coronajefe': return `<g><path d="M68 40 L70 12 L84 26 L100 6 L116 26 L130 12 L132 40Z" fill="${oro}" stroke="#8e1b1b" stroke-width="2"/><rect x="67" y="36" width="66" height="9" rx="3" fill="#c0392b" stroke="#8e1b1b" stroke-width="1.6"/><circle cx="100" cy="24" r="5" fill="#c0392b" stroke="#fff3b0" stroke-width="1.5" class="av-brilla"/><circle cx="84" cy="31" r="3" fill="#fff"/><circle cx="116" cy="31" r="3" fill="#fff"/></g>`;
       case 'coronasombra': return `<g class="av-flota"><path d="M66 42 L68 8 L84 26 L92 2 L100 22 L108 2 L116 26 L132 8 L134 42Z" fill="${grad('sob', ['#2a0f3b', '#000000'])}" stroke="#c0392b" stroke-width="2"/><rect x="65" y="38" width="70" height="9" rx="3" fill="#151515" stroke="#c0392b" stroke-width="2"/>${[[80, 34], [100, 32], [120, 34]].map(([x, y]) => `<path d="M${x} ${y - 5} L${x + 4} ${y} L${x} ${y + 5} L${x - 4} ${y}Z" fill="#ff2a2a" class="av-brilla"/>`).join('')}<path d="M70 44 Q60 30 64 16 M130 44 Q140 30 136 16" stroke="#7b1fa2" stroke-width="3" opacity=".6" fill="none" class="av-humo"/></g>`;
       case 'copa': return `<rect x="72" y="0" width="56" height="34" rx="3" fill="#2b1d14"/><rect x="60" y="32" width="80" height="8" rx="4" fill="#2b1d14"/><rect x="72" y="24" width="56" height="7" fill="#8b5a2b"/><circle cx="118" cy="27" r="4" fill="#d9a94f"/>`;
       case 'sombrerobruja': return `<path d="M100 -18 Q110 0 128 36 L72 36 Q86 4 100 -18Z" fill="${grad('bru', ['#5b2a86', '#1d0f33'])}"/><path d="M48 40 Q100 22 152 40 Q100 52 48 40Z" fill="#2a1446"/><rect x="74" y="28" width="52" height="7" fill="#9b59b6"/><rect x="95" y="27" width="10" height="9" rx="1" fill="none" stroke="${oro}" stroke-width="2"/>${[[92, 6, 3], [108, 16, 3.6], [100, -6, 2.6]].map(([x, y, k], i) => estrella(x, y, k, '#fff3b0', ` class="av-chispa d${i}"`)).join('')}`;
@@ -611,7 +629,7 @@ if (typeof document !== 'undefined') estilos();
 
 // premios del jugador a partir de sus logros. L: {g: [...], monstruos: [...], tercia: [...]} con [icono, nombre, desc, valor, meta, ...];
 // num(f): el número para los premios que crecen. Regresa {premios: {id: nivel}, titulos: [...], de: {id: [juego, logro]}}
-function premiosDe(L, num, campeonatos) {
+function premiosDe(L, num, campeonatos, extra) {
   const premios = {}, titulos = [], de = {};
   for (const k in PREMIOS) for (const n in PREMIOS[k]) for (const id of PREMIOS[k][n]) de[id] = [k, n];
   for (const k in L) for (const x of L[k] || []) {
@@ -622,9 +640,14 @@ function premiosDe(L, num, campeonatos) {
   }
   for (const id in CRECE) if (premios[id]) { const v = num(CRECE[id].f) | 0; premios[id] = CRECE[id].u.filter(u => v >= u).length || 1; }
   for (const t of campeonatos || []) titulos.push('campeon:' + t);
+  for (const t of extra || []) if (TITULOS[t] || TITULO_NEMESIS.test(t)) titulos.push(t);
   return { premios, titulos, de };
 }
-function titulo(t, nombreT) { if (TITULOS[t]) return TITULOS[t]; const m = /^campeon:(.+)$/.exec(t || ''); return m ? 'Campeón ' + (nombreT ? nombreT(m[1]) : m[1]) : ''; }
+function titulo(t, nombreT) {
+  if (TITULOS[t]) return TITULOS[t];
+  if (TITULO_NEMESIS.test(t || '')) return 'Némesis de ' + t.slice(8);
+  const m = /^campeon:(.+)$/.exec(t || ''); return m ? 'Campeón ' + (nombreT ? nombreT(m[1]) : m[1]) : '';
+}
 
-window.Avatar = { dibujar, normalizar, soloGanado, deNombre, premiosDe, titulo, BASE, CAMPOS, ITEMS, SLOTS, FORMAS, TITULOS, PREMIOS, CRECE, PIEL, OJOS, PELO, ROPA, MAQ };
+window.Avatar = { dibujar, normalizar, soloGanado, deNombre, premiosDe, titulo, MARCAS, BASE, CAMPOS, ITEMS, SLOTS, FORMAS, TITULOS, PREMIOS, CRECE, PIEL, OJOS, PELO, ROPA, MAQ };
 })();

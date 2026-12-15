@@ -43,6 +43,7 @@ create index if not exists partidas_jugadores on public.partidas using gin (juga
 create index if not exists partidas_juego_fecha on public.partidas (juego, jugada desc);
 
 -- Hazañas de un asiento para los logros: {clave: veces}, hasta 40 claves cortas y números enteros de 0 a 99.
+-- También sirve para los golpes ({asiento: veces}: a quién dejó fuera o le tumbó algo).
 create or replace function public.hazanas_validas(h jsonb) returns boolean
 language plpgsql immutable set search_path = public as $$
 begin
@@ -86,8 +87,9 @@ begin
   select jsonb_agg(case when e->>'usuario' is not null and not exists (select 1 from jugadores j where j.id::text = e->>'usuario')
                         then e - 'usuario' else e end order by o)
     into new.jugadores
-    from (select o, case when e ? 'hazanas' and not hazanas_validas(e->'hazanas') then e - 'hazanas' else e end as e
-            from jsonb_array_elements(new.jugadores) with ordinality as t(e, o)) t;
+    from (select o, case when e ? 'golpes' and not hazanas_validas(e->'golpes') then e - 'golpes' else e end as e
+            from (select o, case when e ? 'hazanas' and not hazanas_validas(e->'hazanas') then e - 'hazanas' else e end as e
+                    from jsonb_array_elements(new.jugadores) with ordinality as t(e, o)) t0) t;
   u := new.jugadores->new.ganador->>'usuario';
   new.ganador_usuario := case when u is not null then u::uuid end;
   return new;
@@ -301,6 +303,7 @@ begin
   values (yo, now(), coalesce(p_activo, true), p_juego, s)
   on conflict (jugador) do update set visto = excluded.visto, activo = excluded.activo, juego = excluded.juego, sala = excluded.sala;
   if not coalesce(p_activo, true) then return null; end if;
+  perform elegir_jefe_oculto();
   delete from avisos where para = yo and tipo <> 'solicitud' and creada < now() - interval '30 days';
   with b as (update avisos v set entregado = true where v.para = yo and not v.entregado returning v.id, v.tipo, v.de, v.juego, v.sala, v.creada)
   select coalesce(jsonb_agg(jsonb_build_object('id', b.id, 'tipo', b.tipo, 'de', j.nombre, 'de_id', b.de, 'juego', b.juego, 'sala', b.sala, 'creada', b.creada) order by b.creada), '[]'::jsonb)
@@ -313,6 +316,7 @@ begin
     'solicitudes', (select count(*) from amistades where para = yo and not aceptada),
     'buzon', (select count(*) from avisos where para = yo and not leido),
     'nuevos', nuevos,
+    'marca', (select marca from marcas(array[yo])),
     'invitaciones', coalesce((select jsonb_agg(x) from jsonb_array_elements(nuevos) x where x->>'tipo' = 'invitacion'), '[]'::jsonb));
 end $$;
 revoke execute on function public.latido(text, text, boolean) from public, anon;
@@ -649,8 +653,315 @@ returns jsonb language sql stable security definer set search_path = public as $
 $$;
 revoke execute on function public.estadisticas(uuid, text) from public, anon, authenticated;
 
+-- ===================== Jefes y contagio =====================
+-- Jefes fijos («leyendas»): los que se agregan aquí. Tienen logros con su nombre (ganarles, perder con ellos…)
+-- y son el origen del contagio. Jefes de temporada: el primer lugar del Elo de un juego en una temporada
+-- es el jefe de ese juego durante la temporada siguiente. Jefe oculto: cada semana, alguien al azar.
+-- Todo cuenta solo partidas sin la computadora.
+create table if not exists public.jefes (
+  jugador uuid primary key references public.jugadores(id) on delete cascade,
+  desde timestamptz not null default now(),
+  nota text check (char_length(nota) <= 60)
+);
+alter table public.jefes enable row level security;
+revoke all on public.jefes from anon, authenticated;
+-- M4ff, la primera leyenda (paciente cero del contagio)
+insert into public.jefes (jugador, nota)
+  select id, 'Paciente cero' from public.jugadores where id = '82ee0cf0-5e54-4b8c-b4fa-c8d5dd911ccb'
+  on conflict do nothing;
+
+-- Mesas sin la computadora: quién jugó (con cuenta), quién ganó, quién quedó segundo él solo (más puntos
+-- entre los que no ganaron, sin empate y con 3 asientos o más) y, por cuenta, su asiento {i, pt, g}:
+-- i = número de asiento, pt = puntos («puntos», «lunas» o «tercias», el primero que tenga; los juegos
+-- nuevos pueden mandar «puntos») y g = golpes {asiento: veces} (a quién dejó fuera o le tumbó algo).
+create or replace function public.mesas_humanas()
+returns table (id uuid, juego text, jugada timestamptz, ganador uuid, usuarios uuid[], segundo uuid, asientos jsonb)
+language sql stable security definer set search_path = public as $$
+  select p.id, p.juego, p.jugada, p.ganador_usuario,
+         array(select distinct (e->>'usuario')::uuid from jsonb_array_elements(p.jugadores) e where e->>'usuario' is not null),
+         s.segundo, s.asientos
+    from partidas p
+    cross join lateral (
+      select case when count(*) >= 3 and count(*) filter (where not b.gana and b.pt = b.mx) = 1
+                  then (max(b.u) filter (where not b.gana and b.pt = b.mx))::uuid end as segundo,
+             coalesce(jsonb_object_agg(b.u, jsonb_build_object('i', b.o - 1, 'pt', b.pt, 'g', b.g)) filter (where b.u is not null), '{}'::jsonb) as asientos
+        from (select a.*, max(a.pt) filter (where not a.gana) over () as mx
+                from (select e->>'usuario' as u, o, o - 1 = p.ganador as gana,
+                             case when coalesce(e->>'puntos', e->>'lunas', e->>'tercias') ~ '^[0-9]{1,6}$'
+                                  then coalesce(e->>'puntos', e->>'lunas', e->>'tercias')::int end as pt,
+                             case when jsonb_typeof(e->'golpes') = 'object' then e->'golpes' else '{}'::jsonb end as g
+                        from jsonb_array_elements(p.jugadores) with ordinality t(e, o)) a) b
+    ) s
+   where not exists (select 1 from jsonb_array_elements(p.jugadores) e where e->>'tipo' = 'compu');
+$$;
+revoke execute on function public.mesas_humanas() from public, anon, authenticated;
+
+-- Contagio: los jefes fijos lo traen (generación 0). Quien gana una partida en la que juega alguien
+-- ya contagiado se contagia: generación = la menor de los contagiados de esa mesa + 1. En orden de fecha.
+create or replace function public.contagio_tabla()
+returns table (jugador uuid, generacion int, cuando timestamptz, por uuid)
+language plpgsql stable security definer set search_path = public as $$
+#variable_conflict use_column
+declare
+  r record; u uuid; i int; best int; quien uuid;
+  ids uuid[]; gen int[]; t timestamptz[]; de uuid[];
+begin
+  select coalesce(array_agg(j.jugador order by j.desde), '{}') into ids from jefes j;
+  gen := array_fill(0, array[cardinality(ids)]);
+  t := array_fill('-infinity'::timestamptz, array[cardinality(ids)]);
+  de := array_fill(null::uuid, array[cardinality(ids)]);
+  for r in select m.ganador as w, m.usuarios as us, m.jugada as cu from mesas_humanas() m
+            where m.ganador is not null order by m.jugada, m.id
+  loop
+    continue when r.w = any(ids);
+    best := null; quien := null;
+    foreach u in array r.us loop
+      continue when u = r.w;
+      i := array_position(ids, u);
+      if i is not null and (best is null or gen[i] < best) then best := gen[i]; quien := u; end if;
+    end loop;
+    if best is not null then
+      ids := ids || r.w; gen := gen || (best + 1); t := t || r.cu; de := de || quien;
+    end if;
+  end loop;
+  return query select ids[k], gen[k], t[k], de[k] from generate_subscripts(ids, 1) k;
+end $$;
+revoke execute on function public.contagio_tabla() from public, anon, authenticated;
+
+-- Árbol del contagio para verlo en el juego: quién contagió a quién y cuándo.
+create or replace function public.arbol_contagio()
+returns table (jugador uuid, nombre text, generacion int, cuando timestamptz, por uuid)
+language sql stable security definer set search_path = public as $$
+  select c.jugador, j.nombre, c.generacion, case when c.generacion > 0 then c.cuando end, c.por
+    from contagio_tabla() c join jugadores j on j.id = c.jugador
+   order by c.generacion, c.cuando;
+$$;
+revoke execute on function public.arbol_contagio() from public, anon;
+grant execute on function public.arbol_contagio() to authenticated;
+
+-- Jefes de temporada: por juego, el primer lugar (con 2 clasificados o más) de cada temporada
+-- es el jefe de ese juego en la temporada siguiente. Puede haber dos si empataron.
+create or replace function public.jefes_temporada()
+returns table (juego text, temporada text, desde timestamptz, hasta timestamptz, jugador uuid)
+language plpgsql stable security definer set search_path = public as $$
+#variable_conflict use_column
+declare
+  k text; t timestamptz; s timestamptz; act timestamptz := temporada_inicio(now());
+begin
+  for k in select distinct p.juego from partidas p loop
+    select temporada_inicio(min(p.jugada)) into t from partidas p where p.juego = k and p.en_linea;
+    continue when t is null;
+    loop
+      s := temporada_siguiente(t);
+      exit when s > act;
+      return query select k, temporada_clave(s), s, temporada_siguiente(s), q.jugador
+                     from elo_puestos(k, t, s) q where q.puesto = 1 and q.clasificados >= 2;
+      t := s;
+    end loop;
+  end loop;
+end $$;
+revoke execute on function public.jefes_temporada() from public, anon, authenticated;
+
+-- Jefe oculto: cada semana (de lunes, hora del centro de México) se elige al azar a alguien que jugó
+-- sin la computadora en los últimos 14 días. Nadie sabe quién es hasta que alguien le gana esa semana;
+-- al terminar la semana se revela. Lo elige el primer latido de la semana.
+create table if not exists public.jefe_oculto (
+  semana date primary key,
+  jugador uuid references public.jugadores(id) on delete cascade,
+  elegido timestamptz not null default now()
+);
+alter table public.jefe_oculto enable row level security;
+revoke all on public.jefe_oculto from anon, authenticated;
+create or replace function public.semana_de(p_t timestamptz) returns date
+language sql stable set search_path = public as $$
+  select date_trunc('week', p_t at time zone 'America/Mexico_City')::date;
+$$;
+create or replace function public.elegir_jefe_oculto() returns void
+language plpgsql security definer set search_path = public as $$
+declare s date := semana_de(now());
+begin
+  if exists (select 1 from jefe_oculto where semana = s) then return; end if;
+  insert into jefe_oculto (semana, jugador)
+  select s, x.u from (select distinct unnest(m.usuarios) as u from mesas_humanas() m where m.jugada > now() - interval '14 days') x
+   order by random() limit 1
+  on conflict do nothing;
+end $$;
+revoke execute on function public.elegir_jefe_oculto() from public, anon, authenticated;
+-- Lo que se sabe del jefe oculto de una semana: si ya lo descubrieron (y quién), y su nombre si ya
+-- lo descubrieron o si se pide revelarlo (semana terminada).
+create or replace function public.jefe_oculto_semana(p_semana date, p_revelar boolean)
+returns jsonb language sql stable security definer set search_path = public as $$
+  select jsonb_build_object('semana', o.semana, 'descubierto', d.ganador is not null,
+           'jugador', case when p_revelar or d.ganador is not null then o.jugador end,
+           'nombre', case when p_revelar or d.ganador is not null then j.nombre end,
+           'por', (select nombre from jugadores where id = d.ganador))
+    from jefe_oculto o join jugadores j on j.id = o.jugador
+    left join lateral (select m.ganador from mesas_humanas() m
+                        where o.jugador = any(m.usuarios) and semana_de(m.jugada) = o.semana
+                          and m.ganador is not null and m.ganador <> o.jugador
+                        order by m.jugada limit 1) d on true
+   where o.semana = p_semana;
+$$;
+revoke execute on function public.jefe_oculto_semana(date, boolean) from public, anon, authenticated;
+create or replace function public.jefe_oculto_info()
+returns jsonb language sql stable security definer set search_path = public as $$
+  select jsonb_build_object('actual', jefe_oculto_semana(semana_de(now()), false),
+                            'anterior', jefe_oculto_semana(semana_de(now()) - 7, true));
+$$;
+revoke execute on function public.jefe_oculto_info() from public;
+grant execute on function public.jefe_oculto_info() to anon, authenticated;
+
+-- Matagigantes: la mayor diferencia de Elo (histórico, sin reinicio de temporada) a favor del rival
+-- en una partida que ganó cada jugador. Mismas reglas que elo_tabla; solo mesas sin la computadora.
+create or replace function public.elo_gigantes(p_juego text)
+returns table (jugador uuid, dif int)
+language plpgsql stable security definer set search_path = public as $$
+declare
+  r record; us uuid[]; u uuid; m int; i int; iw int;
+  ids uuid[] := '{}'; e float8[] := '{}'; n int[] := '{}'; d float8[] := '{}';
+  ra float8; pw float8; kw float8; dw float8;
+begin
+  for r in select (select array_agg(distinct (x->>'usuario')::uuid) from jsonb_array_elements(p.jugadores) x
+                    where x->>'usuario' is not null and x->>'tipo' is distinct from 'compu') as us,
+                  p.ganador_usuario as w,
+                  not exists (select 1 from jsonb_array_elements(p.jugadores) x where x->>'tipo' = 'compu') as sc
+             from partidas p
+            where p.juego = p_juego and p.en_linea and p.ganador_usuario is not null
+            order by p.jugada, p.id
+  loop
+    us := r.us; m := coalesce(array_length(us, 1), 0);
+    continue when m < 2 or not (r.w = any(us));
+    foreach u in array us loop
+      if not (u = any(ids)) then ids := ids || u; e := e || 1000::float8; n := n || 0; d := d || 0::float8; end if;
+    end loop;
+    iw := array_position(ids, r.w);
+    ra := e[iw]; kw := case when n[iw] < 10 then 40 else 24 end; dw := 0;
+    foreach u in array us loop
+      continue when u = r.w;
+      i := array_position(ids, u);
+      if r.sc then d[iw] := greatest(d[iw], e[i] - ra); end if;
+      pw := 1 / (1 + power(10::float8, (e[i] - ra) / 400));
+      dw := dw + kw / (m - 1) * (1 - pw);
+      e[i] := e[i] - (case when n[i] < 10 then 40 else 24 end)::float8 / (m - 1) * (1 - pw);
+      n[i] := n[i] + 1;
+    end loop;
+    e[iw] := ra + dw; n[iw] := n[iw] + 1;
+  end loop;
+  return query select ids[k], round(d[k])::int from generate_subscripts(ids, 1) k;
+end $$;
+revoke execute on function public.elo_gigantes(text) from public, anon, authenticated;
+
+-- Marca de cada jugador para la mesa, la sala y las listas: l = leyenda, j = jefe de temporada, c = contagiado.
+create or replace function public.marcas(p_ids uuid[])
+returns table (jugador uuid, marca text)
+language sql stable security definer set search_path = public as $$
+  with c as materialized (select c.jugador from contagio_tabla() c),
+       t as materialized (select t.jugador from jefes_temporada() t where now() >= t.desde and now() < t.hasta)
+  select u, case when u in (select j.jugador from jefes j) then 'l' when u in (select jugador from t) then 'j'
+                 when u in (select jugador from c) then 'c' end
+    from unnest(p_ids[1:100]) u;
+$$;
+revoke execute on function public.marcas(uuid[]) from public;
+grant execute on function public.marcas(uuid[]) to anon, authenticated;
+
+-- Lo de un jugador con los jefes: su contagio, sus números con cada leyenda (ganarle, perder con ella,
+-- golpes), contra los jefes de temporada y el jefe oculto, Matagigantes y Embajador.
+create or replace function public.jefes_jugador(p_jugador uuid)
+returns jsonb language sql stable security definer set search_path = public as $$
+  with m as materialized (select * from mesas_humanas()),
+  c as materialized (select * from contagio_tabla()),
+  jt as materialized (select * from jefes_temporada()),
+  yo as (select * from c where c.jugador = p_jugador),
+  mias as (select * from m where p_jugador = any(m.usuarios)),
+  -- cada leyenda (menos yo) con las partidas que jugamos juntos, en orden
+  juntos as (
+    select l.jugador as jefe, x.*, x.ganador = p_jugador as gane, x.ganador = l.jugador as perdi,
+           lag(x.ganador) over w as antes_gano, lag(x.jugada) over w as antes_cuando, lag(x.juego) over w as antes_juego,
+           (x.asientos->(p_jugador::text)->'g') ? (x.asientos->(l.jugador::text)->>'i') as le_pegue,
+           (x.asientos->(l.jugador::text)->'g') ? (x.asientos->(p_jugador::text)->>'i') as me_pego,
+           (x.asientos->(p_jugador::text)->>'pt')::int as mis_puntos
+      from jefes l join mias x on l.jugador = any(x.usuarios)
+     where l.jugador <> p_jugador
+    window w as (partition by l.jugador order by x.jugada, x.id)
+  ),
+  islas as (
+    select jefe, gane, perdi,
+           row_number() over (partition by jefe order by jugada, id) - row_number() over (partition by jefe, gane order by jugada, id) as g1,
+           row_number() over (partition by jefe order by jugada, id) - row_number() over (partition by jefe, perdi order by jugada, id) as g2
+      from juntos
+  ),
+  leyendas as (
+    select l.jugador, j.nombre,
+           (select count(*) from juntos x where x.jefe = l.jugador) as partidas,
+           (select count(*) from juntos x where x.jefe = l.jugador and x.gane) as victorias,
+           (select coalesce(max(n), 0) from (select count(*) as n from islas i where i.jefe = l.jugador and i.gane group by i.g1) z) as racha,
+           (select count(*) from juntos x where x.jefe = l.jugador and x.gane and x.antes_gano = l.jugador
+               and x.antes_juego = x.juego and x.jugada - x.antes_cuando <= interval '30 minutes') as desquite,
+           (select count(*) from juntos x where x.jefe = l.jugador and x.perdi and x.segundo = p_jugador) as subcampeon,
+           -- le gané en el juego que más había jugado hasta entonces
+           (select count(*) from juntos x where x.jefe = l.jugador and x.gane and x.juego in (
+               select y.juego from (select m2.juego, count(*) as n, max(count(*)) over () as mx
+                                      from m m2 where l.jugador = any(m2.usuarios) and m2.jugada < x.jugada
+                                     group by m2.juego) y where y.n = y.mx)) as terreno,
+           (select count(distinct x.juego) from juntos x where x.jefe = l.jugador and x.gane) as juegos_ganados,
+           (select count(*) from juntos x where x.jefe = l.jugador and x.le_pegue) as golpes,
+           -- cuando la leyenda me gana
+           (select count(*) from juntos x where x.jefe = l.jugador and x.perdi) as derrotas,
+           (select coalesce(max(n), 0) from (select count(*) as n from islas i where i.jefe = l.jugador and i.perdi group by i.g2) z) as racha_derrotas,
+           (select count(*) from juntos x where x.jefe = l.jugador and x.perdi and x.antes_gano = l.jugador
+               and x.antes_juego = x.juego and x.jugada - x.antes_cuando <= interval '30 minutes') as ni_revancha,
+           (select count(*) from juntos x where x.jefe = l.jugador and x.perdi and x.mis_puntos = 0) as en_ceros,
+           (select count(distinct x.juego) from juntos x where x.jefe = l.jugador and x.perdi) as juegos_perdidos,
+           (select count(*) from juntos x where x.jefe = l.jugador and x.me_pego) as golpeado
+      from jefes l join jugadores j on j.id = l.jugador
+     where l.jugador <> p_jugador
+  )
+  select jsonb_build_object(
+    'paciente_cero', exists (select 1 from jefes where jefes.jugador = p_jugador),
+    'contagio', (select jsonb_build_object('generacion', yo.generacion, 'cuando', case when yo.generacion > 0 then yo.cuando end,
+                                           'por', yo.por, 'por_nombre', (select nombre from jugadores where id = yo.por)) from yo),
+    -- contagiados por mí que ya tienen 5 partidas sin la computadora (para que no cuenten cuentas de relleno)
+    'contagiados', (select count(*) from c where c.por = p_jugador
+                      and (select count(*) from m where c.jugador = any(m.usuarios)) >= 5),
+    -- contagiados por mis contagiados
+    'linaje', (select count(*) from c where c.por in (select c2.jugador from c c2 where c2.por = p_jugador)),
+    -- el día (hora del centro de México) en que más contagié
+    'brote', (select coalesce(max(n), 0) from (select count(*) as n from c where c.por = p_jugador
+                group by (c.cuando at time zone 'America/Mexico_City')::date) z),
+    -- partidas con alguien contagiado de antes, que no gané y en las que yo todavía no estaba contagiado
+    'asintomatico', case when exists (select 1 from jefes where jefes.jugador = p_jugador) then 0 else
+                      (select count(*) from mias x
+                        where x.ganador is distinct from p_jugador
+                          and not exists (select 1 from yo where yo.cuando <= x.jugada)
+                          and exists (select 1 from c where c.jugador = any(x.usuarios) and c.jugador <> p_jugador and c.cuando < x.jugada)) end,
+    'leyendas', (select coalesce(jsonb_agg(to_jsonb(leyendas) order by nombre), '[]') from leyendas),
+    -- contra los jefes de temporada (mientras lo eran, en su juego) y siendo yo el jefe
+    'derrocador', (select count(*) from mias x where x.ganador = p_jugador and exists (
+                     select 1 from jt where jt.juego = x.juego and x.jugada >= jt.desde and x.jugada < jt.hasta
+                        and jt.jugador <> p_jugador and jt.jugador = any(x.usuarios))),
+    'defensa', (select count(*) from mias x where x.ganador = p_jugador and exists (
+                  select 1 from jt where jt.juego = x.juego and x.jugada >= jt.desde and x.jugada < jt.hasta and jt.jugador = p_jugador)),
+    'jefe_ahora', (select coalesce(jsonb_agg(jt.juego), '[]') from jt where jt.jugador = p_jugador and now() >= jt.desde and now() < jt.hasta),
+    -- jefe oculto: le gané esa semana / fui el jefe, jugué 3 o más y nadie me ganó (semanas terminadas)
+    'cazasombras', (select count(*) from mias x where x.ganador = p_jugador and exists (
+                      select 1 from jefe_oculto o where o.semana = semana_de(x.jugada) and o.jugador <> p_jugador and o.jugador = any(x.usuarios))),
+    'encubierto', (select count(*) from jefe_oculto o where o.jugador = p_jugador and o.semana < semana_de(now())
+                     and (select count(*) from mias x where semana_de(x.jugada) = o.semana) >= 3
+                     and not exists (select 1 from mias x where semana_de(x.jugada) = o.semana and x.ganador is distinct from p_jugador)),
+    -- solo yo sé si soy el jefe oculto de esta semana
+    'oculto_ahora', coalesce(p_jugador = auth.uid(), false) and exists (select 1 from jefe_oculto o where o.semana = semana_de(now()) and o.jugador = p_jugador),
+    'matagigantes', (select coalesce(max(g.dif), 0) from (select distinct p.juego as k from partidas p) z
+                       cross join lateral elo_gigantes(z.k) g where g.jugador = p_jugador),
+    -- jugadores cuya primera partida fue conmigo y que ya llevan 5
+    'embajador', (select count(*) from (select u, min(m.jugada) as primera, count(*) as n from m cross join unnest(m.usuarios) u group by u) f
+                   where f.u <> p_jugador and f.n >= 5
+                     and exists (select 1 from m where m.jugada = f.primera and f.u = any(m.usuarios) and p_jugador = any(m.usuarios)))
+  );
+$$;
+revoke execute on function public.jefes_jugador(uuid) from public, anon, authenticated;
+
 -- Perfil de un jugador (el mío si no se indica): nombre, desde cuándo juega, cuántos amigos tiene,
--- su relación conmigo y las estadísticas y el Elo de los dos juegos.
+-- su relación conmigo, las estadísticas y el Elo de cada juego y lo suyo con los jefes (contagio, leyendas).
 create or replace function public.perfil(p_jugador uuid default null)
 returns jsonb language sql stable security definer set search_path = public as $$
   select jsonb_build_object(
@@ -670,7 +981,8 @@ returns jsonb language sql stable security definer set search_path = public as $
                      else 'ninguna' end,
     'juegos', jsonb_build_object('monstruos', estadisticas(j.id, 'monstruos') || jsonb_build_object('elo', elo_jugador(j.id, 'monstruos')),
                                  'tercia', estadisticas(j.id, 'tercia') || jsonb_build_object('elo', elo_jugador(j.id, 'tercia')),
-                                 'tuercas', estadisticas(j.id, 'tuercas') || jsonb_build_object('elo', elo_jugador(j.id, 'tuercas'))))
+                                 'tuercas', estadisticas(j.id, 'tuercas') || jsonb_build_object('elo', elo_jugador(j.id, 'tuercas'))),
+    'jefes', jefes_jugador(j.id))
     from jugadores j
    where j.id = coalesce(p_jugador, auth.uid());
 $$;

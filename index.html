@@ -420,7 +420,7 @@ const GOALS=[[0,'Según reglas'],[1,'1'],[2,'2'],[3,'3'],[4,'4']];
 const SECS=[[0,'Sin límite'],[15,'15 s'],[20,'20 s'],[30,'30 s'],[45,'45 s']];
 const STEP=1100,SHOW=2500,ANN=2100;
 // la versión que se ve en el inicio: súbela junto con VERSION de sw.js ('monstruos-v…')
-const APP_VERSION='20';
+const APP_VERSION='21';
 const PROTO=2,PREFIX='monstruos-sala-',ALPHA='ABCDEFGHJKLMNPQRSTUVWXYZ';
 const BEAT=2000,SILENT=10000,AWAY=60000;
 // identifica a este celular para regresar a su lugar si se cae la conexión
@@ -520,7 +520,7 @@ function homeTut(){const b=$('hTut');if(b)b.textContent=tutHecho()?'🎓 Tutoria
 function saveGame(){
   const r=S.rec,c=Juegos.cuenta();
   const datos={clave:S.gid+'-'+r.seed.toString(36),en_linea:S.online,modo:'lunas-'+S.goal,
-    jugadores:r.seats.map((s,i)=>({nombre:(i===0&&c?c.nombre:s.name)||'Jugador',tipo:s.kind==='bot'?'compu':'persona',usuario:i===0?myUid():s.uid||null,lunas:S.players[i].tokens,...(s.kind==='bot'?{diff:s.diff}:{}),...(Object.keys(S.players[i].feats||{}).length?{hazanas:{...S.players[i].feats}}:{})})),
+    jugadores:r.seats.map((s,i)=>({nombre:(i===0&&c?c.nombre:s.name)||'Jugador',tipo:s.kind==='bot'?'compu':'persona',usuario:i===0?myUid():s.uid||null,lunas:S.players[i].tokens,...(s.kind==='bot'?{diff:s.diff}:{}),...(Object.keys(S.players[i].feats||{}).length?{hazanas:{...S.players[i].feats}}:{}),...(Object.keys(S.players[i].golpes||{}).length?{golpes:{...S.players[i].golpes}}:{})})),
     ganador:S.winner,turnos:r.acts.filter(a=>a[0]==='p').length,duracion_s:Math.round((Date.now()-(S.t0||Date.now()))/1000),
     jugada:new Date().toISOString(),repeticion:r};
   Juegos.hazanasGenerales(datos);
