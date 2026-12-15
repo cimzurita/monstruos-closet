@@ -16,7 +16,7 @@ instalable, sin compilación.
 | `art.js` | Dibujos de los 11 monstruos (SVG propios) |
 | `tools/simular.js` | Simula miles de partidas entre computadoras y revisa las reglas y las repeticiones |
 | `avatar.js` | Avatar de cuerpo completo en SVG: dibujo por capas, opciones libres, catálogo de premios y sus niveles (el mismo archivo que en Tercia y Tuercas) |
-| `cuenta.js` | Jugadores, partidas guardadas, ranking, amigos en línea y visor de repeticiones (el mismo archivo que en Tercia y Tuercas) |
+| `cuenta.js` | Jugadores, partidas guardadas, ranking, amigos en línea y visor de repeticiones (vive en el repositorio `juegos`, la página central; el juego lo carga con `../juegos/cuenta.js`) |
 | `supabase-config.js` | Dirección y llave pública del proyecto de Supabase (vacío = sin cuentas) |
 | `voz.js` | Chat de voz en las salas: micrófono abierto con botón para silenciarse y para dejar de oír a otros (el mismo archivo que en Tercia y Tuercas) |
 | `supabase/esquema.sql` | Tablas, reglas de acceso y ranking en Supabase, para los dos juegos |
@@ -108,7 +108,7 @@ Con Supabase configurado, además:
   El protocolo de la sala subió a 2: anfitrión e invitados deben tener la misma versión.
 - **Tutorial:** «🎓 ¿Primera vez? Aprende a jugar» en el inicio. Es una partida contra una computadora
   olvidadiza a 1 luna, con consejos que salen en el momento justo y marcan lo que explican (`Juegos.guia`
-  de `cuenta.js`, el mismo en Tercia). La mesa espera mientras hay un consejo abierto, no se guarda ni
+  de `cuenta.js`, en el repositorio `juegos`). La mesa espera mientras hay un consejo abierto, no se guarda ni
   cuenta para el ranking y se puede saltar. Al terminarlo el botón queda como «🎓 Tutorial».
 - **Logros solo entre personas:** los logros y sus premios solo cuentan partidas sin la computadora
   (`estadisticas(...).logros` y `perfil.dias_logros` en el servidor). Las estadísticas del perfil siguen

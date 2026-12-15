@@ -188,14 +188,14 @@ $$;
 revoke execute on function public.nombre_disponible(text) from public;
 grant execute on function public.nombre_disponible(text) to anon, authenticated;
 
--- Partidas en las que jugué, sin la repetición.
+-- Partidas en las que jugué, sin la repetición. p_juego null = de todos los juegos (la página central).
 create or replace function public.mis_partidas(p_juego text, p_limite int default 50)
 returns table (id uuid, juego text, clave text, registro uuid, jugada timestamptz, en_linea boolean, modo text,
                jugadores jsonb, ganador smallint, turnos int, duracion_s int)
 language sql stable set search_path = public as $$
   select id, juego, clave, registro, jugada, en_linea, modo, jugadores, ganador, turnos, duracion_s
     from public.partidas
-   where juego = p_juego
+   where (p_juego is null or juego = p_juego)
      and jugadores @> jsonb_build_array(jsonb_build_object('usuario', auth.uid()::text))
    order by jugada desc
    limit least(greatest(coalesce(p_limite, 50), 1), 200);
@@ -554,6 +554,43 @@ begin
 end $$;
 revoke execute on function public.ranking_elo(text, text) from public;
 grant execute on function public.ranking_elo(text, text) to anon, authenticated;
+
+-- Ranking global, público: el Elo combinado de todos los juegos. Es el promedio del Elo de cada juego
+-- en el que el jugador tiene 5 partidas o más en el periodo; quien no llega a 5 en ninguno queda al final,
+-- sin puesto, con el promedio de lo que lleve. «detalle»: {juego: {elo, partidas}}.
+-- p_temporada: null = la actual, «2026-T4» = esa, «historico» = todas las partidas.
+create or replace function public.ranking_global(p_temporada text default null)
+returns table (jugador uuid, nombre text, elo int, juegos int, partidas int, victorias int, detalle jsonb, puesto int, temporada text)
+language plpgsql stable security definer set search_path = public as $$
+declare
+  d timestamptz; h timestamptz; c text;
+begin
+  if p_temporada = 'historico' then c := 'historico';
+  else
+    d := coalesce(temporada_desde(p_temporada), temporada_inicio(now()));
+    h := temporada_siguiente(d); c := temporada_clave(d);
+  end if;
+  return query
+    with t as (
+      select g.juego as jg, e.jugador as ju, e.elo as el, e.partidas as pa, e.victorias as vi
+        from unnest(array['monstruos', 'tercia', 'tuercas']) g(juego)
+        cross join lateral elo_tabla(g.juego, d, h) e
+    ), a as (
+      select t.ju,
+             (count(*) filter (where t.pa >= 5))::int as nj,
+             sum(t.pa)::int as np, sum(t.vi)::int as nv,
+             round(coalesce(avg(t.el) filter (where t.pa >= 5), avg(t.el)))::int as ec,
+             jsonb_object_agg(t.jg, jsonb_build_object('elo', t.el, 'partidas', t.pa)) as de
+        from t group by t.ju
+    )
+    select a.ju, j.nombre, a.ec, a.nj, a.np, a.nv, a.de,
+           case when a.nj > 0 then (rank() over (partition by a.nj > 0 order by a.ec desc))::int end, c
+      from a join jugadores j on j.id = a.ju
+     order by a.nj = 0, a.ec desc, a.np desc, j.nombre
+     limit 100;
+end $$;
+revoke execute on function public.ranking_global(text) from public;
+grant execute on function public.ranking_global(text) to anon, authenticated;
 
 -- Elo de un jugador en un juego: la temporada actual, cómo terminó cada temporada anterior
 -- (la más reciente primero), su mejor Elo de temporada y su Elo histórico.
