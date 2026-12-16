@@ -452,8 +452,10 @@ let S=null,V=null,net=null,timer=null,gen=0,pick={bots:3,diff:'normal',goal:0};
 // RP: repetición a la vista ({rec, stops, seat}); mientras exista no hay partida en juego
 let RP=null;
 let rejoin=null,lastGid='',view='hand',autoKey='',annKey='',annUntil=0,annT=null,deferT=null,paused=false,pendingFn=null,bubbles={},seenKeys=new Set(),lastSend=0,sel={card:null,target:null,guess:null};
-let cfg={secs:20,know:false,react:true,vibe:true,name:''},clock=null,deadline=0;
+let cfg={secs:0,know:false,react:true,vibe:true,name:''},clock=null,deadline=0;
 try{Object.assign(cfg,JSON.parse(localStorage.getItem('monstruos-cfg')||'{}'));}catch(e){}
+// el tiempo por jugada empieza apagado; quien ya tenía un tiempo guardado lo vuelve a apagar una sola vez
+if(!cfg.sinTiempo){cfg.secs=0;cfg.sinTiempo=1;saveCfg();}
 function saveCfg(){try{localStorage.setItem('monstruos-cfg',JSON.stringify(cfg));}catch(e){}}
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
