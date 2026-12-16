@@ -1025,3 +1025,37 @@ returns jsonb language sql stable security definer set search_path = public as $
 $$;
 revoke execute on function public.perfil(uuid) from public, anon;
 grant execute on function public.perfil(uuid) to authenticated;
+
+-- ---------- Ideas de los jugadores (página central, 2026-12-16) ----------
+-- Solo se escribe con proponer_idea (con o sin cuenta); nadie las lee desde la app: se revisan en Supabase.
+create table if not exists public.ideas (
+  id bigint generated always as identity primary key,
+  juego text not null default 'general',
+  texto text not null check (char_length(texto) between 5 and 1000),
+  nombre text check (nombre is null or char_length(nombre) <= 40),
+  jugador uuid references auth.users(id) on delete set null,
+  creado timestamptz not null default now()
+);
+alter table public.ideas enable row level security;
+revoke all on public.ideas from anon, authenticated;
+
+create or replace function public.proponer_idea(p_juego text, p_texto text, p_nombre text default null)
+returns bigint
+language plpgsql security definer set search_path = public as $$
+declare v_id bigint; v_uid uuid := auth.uid(); v_txt text := btrim(coalesce(p_texto, ''));
+begin
+  if char_length(v_txt) < 5 then raise exception 'La idea es muy corta'; end if;
+  if char_length(v_txt) > 1000 then raise exception 'La idea es muy larga (máximo 1000 letras)'; end if;
+  if coalesce(p_juego, '') !~ '^[a-z0-9-]{1,30}$' then p_juego := 'general'; end if;
+  if v_uid is not null then
+    if (select count(*) from ideas where jugador = v_uid and creado > now() - interval '1 day') >= 10 then raise exception 'Ya enviaste muchas ideas hoy; intenta mañana'; end if;
+  else
+    if (select count(*) from ideas where jugador is null and creado > now() - interval '1 hour') >= 60 then raise exception 'Hay muchas ideas por ahora; intenta más tarde'; end if;
+  end if;
+  insert into ideas (juego, texto, nombre, jugador)
+  values (p_juego, v_txt, nullif(left(btrim(coalesce(p_nombre, '')), 40), ''), v_uid)
+  returning id into v_id;
+  return v_id;
+end $$;
+revoke all on function public.proponer_idea(text, text, text) from public;
+grant execute on function public.proponer_idea(text, text, text) to anon, authenticated;
